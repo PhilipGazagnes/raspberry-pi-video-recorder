@@ -18,7 +18,7 @@ BOOTING → READY → RECORDING → PROCESSING → READY
 
 - **READY** (green steady): press the button to start recording.
 - **RECORDING** (green blinking): press to stop. Recording also stops on its own
-  after `DEFAULT_RECORDING_DURATION` (10 minutes).
+  after `MAX_SESSION_DURATION` (3 hours).
 - **PROCESSING** (orange, 2-3 s): the video is moved into storage, then the system
   is READY again. Presses are ignored.
 - **ERROR** (red): disk full, camera missing or save failed. Press to retry the
@@ -100,18 +100,21 @@ python scripts/remote_control.py start   # same thing
   - `VIDEO_WIDTH`, `VIDEO_HEIGHT`, `VIDEO_FPS`: must match a mode the camera really
     offers (`v4l2-ctl -d /dev/video0 --list-formats-ext`), otherwise the driver
     silently picks another one. Default 1920x1080 at 30 fps.
+  - `MAX_SESSION_DURATION`: longest session in seconds, default 10800 (3 h).
 
 Main settings:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `DEFAULT_RECORDING_DURATION` | 600 | Auto-stop after this many seconds |
+| `MAX_SESSION_DURATION` (`.env`) | 10800 | Auto-stop after this many seconds |
+| `CHUNK_DURATION` | 600 | Length of each chunk of a session (chunked recording is being built) |
 | `BUTTON_LONG_PRESS_DURATION` | 1.0 | Hold time (s) reported as a long press |
 | `UPLOADED_RETENTION_DAYS` / `MAX_UPLOADED_VIDEOS` | 7 / 20 | Cleanup of uploaded videos |
 | `MAX_UPLOAD_RETRIES` / `RETRY_DELAY_SECONDS` | 2 / 300 | Upload retries |
 | `MIN_FREE_SPACE_BYTES` | 5 GB | Below this, recording is refused (red LED) |
 | `DEFAULT_PRIVACY_STATUS` | `unlisted` | Privacy of uploaded videos |
 | `DEFAULT_VIDEO_TAGS`, `YOUTUBE_CATEGORY_ID` | | YouTube metadata |
+| `YOUTUBE_CLEANUP_ENABLED` / `_AFTER_DAYS` / `_DRY_RUN` | on / 7 / on | Delete playlist videos with 0 likes after N days (dry run only logs; being built) |
 
 Video titles are the recording's day and time, for example
 `Lundi 10/02/2026 - 19:46` (see `upload/controllers/upload_controller.py`).

@@ -9,6 +9,7 @@ Guidelines:
 - Keep values generic and domain-agnostic
 """
 
+import logging
 import os
 from pathlib import Path
 
@@ -16,6 +17,29 @@ from dotenv import load_dotenv
 
 # Load environment variables from .env file
 load_dotenv()
+
+
+def _env_int(name: str, default: int) -> int:
+    """Read a positive integer from the environment, or use the default.
+
+    WHY not plain int(os.getenv(...))?
+    Context: settings are imported when the service starts. A typo in .env
+      ("3h", "0") would crash it at every restart (systemd crash loop).
+      A bad value is logged and replaced by the default instead.
+    "or" also covers an empty value ("NAME=" in .env).
+    """
+    raw = os.getenv(name) or str(default)
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if value < 1:
+        logging.getLogger(__name__).warning(
+            f"Invalid {name}={raw!r} in .env, using default {default}",
+        )
+        return default
+    return value
+
 
 # =============================================================================
 # HARDWARE CONFIGURATION
@@ -90,7 +114,13 @@ LED_UPLOAD_BLINK_INTERVAL = 0.5  # Seconds (on/off each 0.5s = 1.0s cycle)
 # =============================================================================
 
 # Recording Durations (in seconds)
-DEFAULT_RECORDING_DURATION = 600  # (10 minute)
+# WHY the session maximum comes from .env: each site decides how long one
+#   session may last (default 3 h). Reaching it stops the recording like a
+#   button press.
+MAX_SESSION_DURATION = _env_int("MAX_SESSION_DURATION", 10800)
+# A session is cut into chunks of this length, each uploaded as soon as it
+#   is closed while the next one records.
+CHUNK_DURATION = 600  # 10 minutes
 
 # Network Connectivity Monitoring
 NETWORK_CHECK_INTERVAL = 30  # Check internet every 30 seconds (configurable)
@@ -104,10 +134,9 @@ NETWORK_CHECK_PORT = 53  # DNS port
 #   for a mode it lacks, the driver silently picks another one, so the
 #   recording size no longer matches the setting. Set them per machine.
 # Check a camera's modes: v4l2-ctl -d /dev/video0 --list-formats-ext
-# "or" also covers an empty value ("VIDEO_WIDTH=" in .env) -> default
-VIDEO_WIDTH = int(os.getenv("VIDEO_WIDTH") or "1920")
-VIDEO_HEIGHT = int(os.getenv("VIDEO_HEIGHT") or "1080")
-VIDEO_FPS = int(os.getenv("VIDEO_FPS") or "30")
+VIDEO_WIDTH = _env_int("VIDEO_WIDTH", 1920)
+VIDEO_HEIGHT = _env_int("VIDEO_HEIGHT", 1080)
+VIDEO_FPS = _env_int("VIDEO_FPS", 30)
 VIDEO_CODEC = "libx264"
 VIDEO_PRESET = "ultrafast"  # FFmpeg encoding preset
 VIDEO_CRF = 23  # Constant Rate Factor (quality)
@@ -159,7 +188,10 @@ MIN_VIDEO_SIZE_BYTES = 1 * 1024 * 1024  # 1 MB minimum
 VALIDATION_TIMEOUT_SECONDS = 10  # Timeout for video validation
 ENABLE_FFMPEG_VALIDATION = True  # Use FFmpeg for video validation
 
-# Cleanup Configuration
+# Cleanup Configuration (local files)
+# Uploaded videos are deleted from the Pi after UPLOADED_RETENTION_DAYS, or when
+#   there are more than MAX_UPLOADED_VIDEOS
+#   (20 = about one 3 h session of 10-min chunks).
 CLEANUP_INTERVAL_SECONDS = 3600  # 1 hour
 CLEANUP_BATCH_SIZE = 10  # Files per batch during cleanup
 AUTO_CLEANUP_ENABLED = True
@@ -221,6 +253,15 @@ DEFAULT_PRIVACY_STATUS = "unlisted"  # public, private, or unlisted
 
 # YouTube Category
 YOUTUBE_CATEGORY_ID = "17"  # 17 = Sports (change as needed)
+
+# YouTube Cleanup (videos in YOUTUBE_PLAYLIST_ID, including hand uploads)
+# A video older than YOUTUBE_CLEANUP_AFTER_DAYS with 0 likes is deleted from
+#   YouTube; a video with at least one like is kept.
+# Dry run: only log what would be deleted. Keep it on until a dry-run log
+#   on the real playlist looks right.
+YOUTUBE_CLEANUP_ENABLED = True
+YOUTUBE_CLEANUP_AFTER_DAYS = 7
+YOUTUBE_CLEANUP_DRY_RUN = True
 
 # Upload Settings
 UPLOAD_CHUNK_SIZE = 10 * 1024 * 1024  # 10 MB chunks

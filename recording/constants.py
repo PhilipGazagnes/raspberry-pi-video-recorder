@@ -31,7 +31,7 @@ from config.settings import (
 # RECORDING DURATION CONFIGURATION
 # =============================================================================
 # NOTE: Duration settings moved to config/settings.py
-# Import from there: DEFAULT_RECORDING_DURATION
+# Import from there: MAX_SESSION_DURATION, CHUNK_DURATION
 
 
 # =============================================================================
