@@ -35,6 +35,9 @@ In the background:
 - **Network**: checked every 30 s; the white LED is on when the internet is up.
 - **Cleanup**: every hour, uploaded videos older than 7 days (or beyond the 20 most
   recent) are deleted from the Pi.
+- **YouTube cleanup**: once a day, videos in `YOUTUBE_PLAYLIST_ID` (all of them,
+  hand uploads included) published more than 7 days ago with no like are deleted
+  from YouTube. Liked videos are kept forever. Ships in dry run: it only logs.
 - **Recovery**: at start, any chunk left unsaved (crash, power loss) is saved;
   a cut-off chunk fails validation and goes to `corrupted/`.
 
@@ -116,7 +119,7 @@ Main settings:
 | `MIN_FREE_SPACE_BYTES` | 5 GB | Below this, recording is refused (red LED) |
 | `DEFAULT_PRIVACY_STATUS` | `unlisted` | Privacy of uploaded videos |
 | `DEFAULT_VIDEO_TAGS`, `YOUTUBE_CATEGORY_ID` | | YouTube metadata |
-| `YOUTUBE_CLEANUP_ENABLED` / `_AFTER_DAYS` / `_DRY_RUN` | on / 7 / on | Delete playlist videos with 0 likes after N days (dry run only logs; being built) |
+| `YOUTUBE_CLEANUP_ENABLED` / `_AFTER_DAYS` / `_DRY_RUN` | on / 7 / on | Once a day, delete playlist videos with 0 likes after N days (dry run only logs) |
 
 Video titles are the session's start day and time plus the chunk's part, for
 example `Lundi 10/02/2026 - 19:46 - partie 2` (part label:
