@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from config import settings
-from config.settings import DIR_FAILED, DIR_UPLOADED
+from config.settings import DIR_CORRUPTED, DIR_FAILED, DIR_UPLOADED
 from storage.constants import UploadStatus
 from storage.implementations.local_storage import LocalStorage
 from storage.interfaces.storage_interface import StorageError, StorageInterface
@@ -179,6 +179,10 @@ class StorageController:
 
         except Exception as e:
             self.logger.error(f"Failed to mark upload success: {e}")
+            # WHY save the status even though the move failed: the video IS
+            #   on YouTube. Left "in_progress", it would be uploaded again
+            #   after a restart (duplicate).
+            self._save_status_only(video)
             return False
 
     def mark_upload_failed(self, video: VideoFile, error: str) -> bool:
@@ -200,41 +204,95 @@ class StorageController:
             # Move to failed directory
             video = self.storage.move_video(video, DIR_FAILED)
 
+            next_retry = video.next_retry_at
+            when = next_retry.strftime("%H:%M:%S") if next_retry else "later"
             self.logger.warning(
                 f"Upload failed: {video.filename} "
-                f"(attempt {video.upload_attempts}): {error}",
+                f"(attempt {video.upload_attempts}, next retry {when}): {error}",
             )
-
-            # Check if exceeded retry limit
-            if not video.can_retry:
-                self.logger.error(
-                    f"Video exceeded retry limit: {video.filename} "
-                    f"({video.upload_attempts} attempts)",
-                )
 
             return True
 
         except Exception as e:
             self.logger.error(f"Failed to mark upload failed: {e}")
+            self._save_status_only(video)  # still retried later
             return False
+
+    def mark_upload_rejected(self, video: VideoFile, error: str) -> bool:
+        """
+        Mark a video that can never be uploaded (missing, too small, ...).
+
+        Moves it to corrupted/ so it is not retried. If the file itself is
+        missing, only the status is saved.
+
+        Args:
+            video: VideoFile the uploader refused
+            error: Why it was refused
+
+        Returns:
+            True if the file was moved to corrupted/
+        """
+        video.mark_corrupted(error)
+        self.logger.error(f"Upload rejected, not retried: {video.filename}: {error}")
+        try:
+            self.storage.move_video(video, DIR_CORRUPTED)
+            return True
+        except Exception as e:
+            self.logger.error(f"Could not move {video.filename} to corrupted/: {e}")
+            self._save_status_only(video)
+            return False
+
+    def _save_status_only(self, video: VideoFile) -> None:
+        """Save a video's status when moving its file failed."""
+        try:
+            self.storage.update_video(video)
+        except Exception as e:
+            self.logger.error(f"Could not save status of {video.filename}: {e}")
 
     def get_pending_uploads(self) -> List[VideoFile]:
         """
-        Get all videos pending upload.
+        Get all videos pending upload, oldest first.
+
+        WHY oldest first: a session's chunks must reach YouTube in order
+        (part 1 before part 2). Chunks saved in the same second (recovery)
+        are ordered by name, which ends with the part number.
 
         Returns:
             List of pending VideoFile objects
         """
-        return self.storage.list_videos(status=UploadStatus.PENDING)
+        return _oldest_first(self.storage.list_videos(status=UploadStatus.PENDING))
 
     def get_retry_queue(self) -> List[VideoFile]:
         """
-        Get videos that need upload retry.
+        Get every failed video, oldest first (retries are unlimited).
 
         Returns:
-            List of failed videos eligible for retry
+            List of failed videos; next_retry_at says when each is due
         """
-        return self.storage.get_retry_queue()
+        return _oldest_first(self.storage.get_retry_queue())
+
+    def fail_interrupted_uploads(self) -> int:
+        """
+        Mark uploads cut off by a crash or restart as failed.
+
+        WHY: an upload in progress when the service stopped stays
+        "in_progress" in the database, and nothing picks that status up.
+        As failed, it is retried like any other failed upload.
+        Call at startup only (no upload is running then).
+
+        Limit: if the power went off in the instant between YouTube
+        accepting the video and the status being saved, it is uploaded
+        twice. Any other success is saved even if the file move fails.
+
+        Returns:
+            Number of videos marked failed
+        """
+        interrupted = self.storage.list_videos(status=UploadStatus.IN_PROGRESS)
+        marked = 0
+        for video in interrupted:
+            if self.mark_upload_failed(video, "Upload interrupted by a restart"):
+                marked += 1
+        return marked
 
     def get_video_by_filename(self, filename: str) -> Optional[VideoFile]:
         """Get video by filename"""
@@ -417,3 +475,8 @@ class StorageController:
     def __del__(self):
         """Destructor - ensure cleanup"""
         self.cleanup()
+
+
+def _oldest_first(videos: List[VideoFile]) -> List[VideoFile]:
+    """Sort videos by creation time, then name (part number)."""
+    return sorted(videos, key=lambda v: (v.created_at, v.filename))

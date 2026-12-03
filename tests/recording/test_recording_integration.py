@@ -13,11 +13,13 @@ Tests cover:
 
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 
 # Import constants
+from recording import parse_chunk_name
 from recording.constants import CHUNK_LIST_NAME, RecordingState
 
 # Import controllers
@@ -428,6 +430,16 @@ class TestChunks:
         assert len(chunk_events) >= 3
         assert chunk_events == sorted(set(chunk_events))  # once each, in order
         assert session.state == RecordingState.IDLE
+
+
+def test_parse_chunk_name() -> None:
+    """A chunk's name gives its session start and part number"""
+    parsed = parse_chunk_name("recording_2026-12-03_160714_990_part002.mp4")
+    # Naive datetime on purpose: file names use the Pi's local time
+    started = datetime(2026, 12, 3, 16, 7, 14, 990000)  # noqa: DTZ001
+    assert parsed == (started, 2)
+    # Not a chunk (single-file recording from before chunking)
+    assert parse_chunk_name("recording_2026-12-03_160714_990.mp4") is None
 
 
 # =============================================================================

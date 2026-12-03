@@ -14,6 +14,7 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, Optional
 
+from config.settings import VIDEO_TITLE_PART_FORMAT
 from upload.constants import VIDEO_TITLE_PREFIX
 from upload.factory import create_uploader
 from upload.interfaces.uploader_interface import UploaderInterface, UploadResult
@@ -83,6 +84,7 @@ class UploadController:
         video_path: str,
         timestamp: str,
         playlist_id: Optional[str] = None,
+        part: Optional[int] = None,
     ) -> UploadResult:
         """
         Upload video with automatic metadata formatting.
@@ -94,6 +96,8 @@ class UploadController:
             video_path: Path to video file
             timestamp: Recording timestamp (format: "YYYY-MM-DD HH:MM:SS")
             playlist_id: Override default playlist (optional)
+            part: Chunk number within the session, added to the title
+                (None for a video that is not a chunk)
 
         Returns:
             UploadResult with success status and details
@@ -111,6 +115,8 @@ class UploadController:
         """
         # Format video title
         title = self._format_video_title(timestamp)
+        if part is not None:
+            title += VIDEO_TITLE_PART_FORMAT.format(part=part)
 
         # Determine playlist
         target_playlist = playlist_id or self.default_playlist_id

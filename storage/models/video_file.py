@@ -5,7 +5,7 @@ Data classes representing video files and their metadata.
 """
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -78,11 +78,22 @@ class VideoFile:
         return self.status == UploadStatus.CORRUPTED
 
     @property
-    def can_retry(self) -> bool:
-        """Check if video can be retried (failed but under retry limit)"""
-        from config.settings import MAX_UPLOAD_RETRIES
+    def next_retry_at(self) -> Optional[datetime]:
+        """
+        When a failed upload should be tried again (None if not failed).
 
-        return self.is_failed and self.upload_attempts < MAX_UPLOAD_RETRIES
+        WHY a doubling delay (exponential backoff)? Short outages are
+        retried quickly, long ones don't hammer YouTube every 5 minutes.
+        """
+        from config.settings import RETRY_DELAY_SECONDS, RETRY_MAX_DELAY_SECONDS
+
+        if not self.is_failed:
+            return None
+        if self.last_upload_attempt is None:
+            return datetime.now()
+        doublings = max(self.upload_attempts - 1, 0)
+        delay = min(RETRY_DELAY_SECONDS * 2**doublings, RETRY_MAX_DELAY_SECONDS)
+        return self.last_upload_attempt + timedelta(seconds=delay)
 
     @property
     def age_days(self) -> float:

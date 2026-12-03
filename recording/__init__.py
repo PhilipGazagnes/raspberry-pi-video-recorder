@@ -14,6 +14,7 @@ Public API:
     - VideoCaptureInterface: Capture contract
     - CaptureError: Custom exceptions
     - RecordingState: State enumeration
+    - generate_filename / parse_chunk_name: Session and chunk file names
 
 Usage:
     from recording import CameraManager, RecordingSession
@@ -35,7 +36,7 @@ from recording.interfaces.video_capture_interface import (
     CaptureError,
     VideoCaptureInterface,
 )
-from recording.utils.recording_utils import generate_filename
+from recording.utils.recording_utils import generate_filename, parse_chunk_name
 
 __all__ = [
     "CameraManager",
@@ -46,4 +47,5 @@ __all__ = [
     "VideoCaptureInterface",
     "create_capture",
     "generate_filename",
+    "parse_chunk_name",
 ]

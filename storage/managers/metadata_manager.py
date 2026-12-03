@@ -434,25 +434,22 @@ class MetadataManager:
 
     def get_retry_queue(self) -> List[VideoFile]:
         """
-        Get videos eligible for upload retry.
+        Get every failed video (retries are unlimited).
 
         Returns:
-            List of failed videos under retry limit
+            List of failed videos, oldest first
         """
         try:
             conn = self._get_connection()
             cursor = conn.cursor()
 
-            # Get failed videos that haven't exceeded retry limit
-            from config.settings import MAX_UPLOAD_RETRIES
-
             cursor.execute(
                 """
                 SELECT * FROM videos
-                WHERE status = ? AND upload_attempts < ?
-                ORDER BY last_upload_attempt ASC
+                WHERE status = ?
+                ORDER BY created_at ASC
             """,
-                (UploadStatus.FAILED.value, MAX_UPLOAD_RETRIES),
+                (UploadStatus.FAILED.value,),
             )
 
             rows = cursor.fetchall()

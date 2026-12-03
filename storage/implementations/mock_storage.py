@@ -224,8 +224,8 @@ class MockStorage(StorageInterface):
         return len(to_remove)
 
     def get_retry_queue(self) -> List[VideoFile]:
-        """Get failed videos that can be retried"""
-        return [v for v in self._videos.values() if v.is_failed and v.can_retry]
+        """Get every failed video (retries are unlimited)"""
+        return [v for v in self._videos.values() if v.is_failed]
 
     def is_available(self) -> bool:
         """Mock storage is always available"""

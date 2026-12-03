@@ -28,10 +28,10 @@ BOOTING → READY → RECORDING → PROCESSING → READY
 Short and long presses do the same thing.
 
 In the background:
-- **Uploads**: one at a time, even during a new recording; a backlog is uploaded
-  newest first. A failed
-  upload is retried after 5 minutes when the system is idle (2 attempts). The blue
-  LED blinks while uploading.
+- **Uploads**: one at a time, even while recording, oldest first (part 1 before
+  part 2). A failed upload is retried forever: after 5 minutes, then the delay
+  doubles up to 1 hour. When the internet comes back, and at start, every failed
+  video is retried at once. The blue LED blinks while uploading.
 - **Network**: checked every 30 s; the white LED is on when the internet is up.
 - **Cleanup**: every hour, uploaded videos older than 7 days (or beyond the 20 most
   recent) are deleted from the Pi.
@@ -46,7 +46,7 @@ temp_videos/
 │                      #   chunks.csv (closed chunks) and ffmpeg.log
 ├── pending/           # closed chunks waiting for upload
 ├── uploaded/          # uploaded, deleted by the cleanup
-├── failed/            # upload failed
+├── failed/            # upload failed, retried automatically
 ├── corrupted/         # failed validation
 └── video_metadata.db  # SQLite: one row per video and its upload status
 ```
@@ -112,14 +112,16 @@ Main settings:
 | `CHUNK_DURATION` | 600 | Length of each chunk of a session, in seconds |
 | `BUTTON_LONG_PRESS_DURATION` | 1.0 | Hold time (s) reported as a long press |
 | `UPLOADED_RETENTION_DAYS` / `MAX_UPLOADED_VIDEOS` | 7 / 20 | Cleanup of uploaded videos |
-| `MAX_UPLOAD_RETRIES` / `RETRY_DELAY_SECONDS` | 2 / 300 | Upload retries |
+| `RETRY_DELAY_SECONDS` / `RETRY_MAX_DELAY_SECONDS` | 300 / 3600 | First retry delay, doubled up to the max |
 | `MIN_FREE_SPACE_BYTES` | 5 GB | Below this, recording is refused (red LED) |
 | `DEFAULT_PRIVACY_STATUS` | `unlisted` | Privacy of uploaded videos |
 | `DEFAULT_VIDEO_TAGS`, `YOUTUBE_CATEGORY_ID` | | YouTube metadata |
 | `YOUTUBE_CLEANUP_ENABLED` / `_AFTER_DAYS` / `_DRY_RUN` | on / 7 / on | Delete playlist videos with 0 likes after N days (dry run only logs; being built) |
 
-Video titles are the recording's day and time, for example
-`Lundi 10/02/2026 - 19:46` (see `upload/controllers/upload_controller.py`).
+Video titles are the session's start day and time plus the chunk's part, for
+example `Lundi 10/02/2026 - 19:46 - partie 2` (part label:
+`VIDEO_TITLE_PART_FORMAT`; day names: `upload/controllers/upload_controller.py`).
+Each chunk is added to `YOUTUBE_PLAYLIST_ID` if set.
 
 ### LED patterns
 

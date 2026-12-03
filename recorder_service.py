@@ -36,7 +36,6 @@ import json
 import logging
 import logging.handlers
 import os
-import queue
 import shutil
 import signal
 import sys
@@ -45,7 +44,7 @@ import time
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Dict, List, Optional, Set
 
 from config.settings import (
     CLEANUP_INTERVAL_SECONDS,
@@ -54,11 +53,9 @@ from config.settings import (
     HEARTBEAT_FILE,
     HEARTBEAT_INTERVAL,
     MAX_SESSION_DURATION,
-    MAX_UPLOAD_RETRIES,
     MIN_VIDEO_SIZE_BYTES,
     NETWORK_CHECK_INTERVAL,
     RESTART_COUNTER_FILE,
-    RETRY_DELAY_SECONDS,
     STORAGE_BASE_PATH,
     YOUTUBE_PLAYLIST_ID,
 )
@@ -69,9 +66,35 @@ from recording import (
     RecordingSession,
     RecordingState,
     generate_filename,
+    parse_chunk_name,
 )
 from storage import StorageController, VideoFile
-from upload import UploadController
+from upload import UploadController, UploadStatus
+
+# Pause after a video could not be marked as uploading (e.g. database error)
+UPLOAD_SKIP_PAUSE_SECONDS = 30
+
+
+def _held_parts(failed: List[VideoFile]) -> Callable[[VideoFile], bool]:
+    """
+    Make a test: is this video a later part of a session whose earlier
+    part failed to upload? (Such a video must wait.)
+    """
+    first_failed: Dict[datetime, int] = {}
+    for video in failed:
+        chunk = parse_chunk_name(video.filename)
+        if chunk:
+            start, part = chunk
+            first_failed[start] = min(part, first_failed.get(start, part))
+
+    def held(video: VideoFile) -> bool:
+        chunk = parse_chunk_name(video.filename)
+        if chunk is None:
+            return False
+        start, part = chunk
+        return start in first_failed and part > first_failed[start]
+
+    return held
 
 
 class SystemState(Enum):
@@ -136,8 +159,13 @@ class RecorderService:
         #   can both end the session; only one may take it.
         self.session_lock = threading.Lock()
 
-        # Upload queue management
-        self.upload_queue: queue.Queue = queue.Queue()
+        # Uploads: the worker reads its work from storage (pending, then
+        # failed videos that are due). Setting retry_all_failed makes it
+        # retry every failed video now (internet back, service start).
+        self.retry_all_failed = threading.Event()
+        self.retry_all_failed.set()
+        self.forced_retries: Set[Optional[int]] = set()  # video ids due now
+        self.upload_backlog = 0  # videos waiting to upload (for metrics)
         self.upload_worker_thread: Optional[threading.Thread] = None
         self.currently_uploading: Optional[VideoFile] = None
         self.upload_lock = threading.Lock()
@@ -198,6 +226,9 @@ class RecorderService:
 
         # Save recordings left over from a crash or a failed save
         self._recover_unsaved_recordings()
+        interrupted = self.storage.fail_interrupted_uploads()
+        if interrupted:
+            self.logger.warning(f"{interrupted} upload(s) cut off by a restart")
 
         # Start background workers
         self._start_upload_worker()
@@ -324,7 +355,8 @@ class RecorderService:
         - uptime_seconds: Time since service started
         - state: Current system state (booting/ready/recording/etc)
         - recording_active: Whether currently recording
-        - upload_queue_size: Number of videos waiting to upload
+        - upload_queue_size: Videos waiting to upload, pending + failed
+          (refreshed between uploads, not during one)
         - currently_uploading: Filename being uploaded (if any)
         - pid: Process ID for monitoring
         - error_count: Total errors since service start
@@ -337,7 +369,7 @@ class RecorderService:
                 "uptime_seconds": time.time() - self.state_start_time,
                 "state": self.state.value,
                 "recording_active": self.current_session is not None,
-                "upload_queue_size": self.upload_queue.qsize(),
+                "upload_queue_size": self.upload_backlog,
                 "currently_uploading": (
                     self.currently_uploading.filename
                     if self.currently_uploading
@@ -441,7 +473,7 @@ class RecorderService:
             self.logger.info(
                 f"Remote STATUS → state: {self.state.value}, "
                 f"recording: {self.current_session is not None}, "
-                f"queue: {self.upload_queue.qsize()}",
+                f"upload backlog: {self.upload_backlog}",
             )
 
         else:
@@ -746,52 +778,59 @@ class RecorderService:
         )
         self.upload_worker_thread.start()
 
-    def _queue_upload(self, video: VideoFile):
-        """
-        Queue video upload in background.
-
-        Args:
-            video: VideoFile object to upload
-        """
-        self.logger.info(f"Queueing upload for: {video.filename}")
-        self.upload_queue.put(video)
-
     def _upload_worker(self):
         """
-        Background worker for processing upload queue.
+        Background worker that uploads videos, one at a time.
 
-        Runs continuously:
-        - Processes pending uploads from storage
-        - Processes newly queued uploads
-        - One upload at a time (newest first)
-        - Auto-retry on failure
-        - Silent on success, logs failures
+        Each pass picks one video, then looks again (a chunk closed in the
+        meantime is not stuck behind a long list):
+        - the oldest pending video (part 1 before part 2)
+        - else the oldest failed video whose retry is due
+        Runs during recordings too. Retries never stop (see next_retry_at).
         """
         self.logger.info("Upload worker thread started")
 
         while self.running:
             try:
-                # First, check for pending uploads from storage
-                # (videos that were saved but not yet uploaded)
-                pending = self.storage.get_pending_uploads()
-                for video in pending:
-                    if not self.running:
-                        break
-                    self._process_upload(video)
-
-                # Then process newly queued uploads
-                try:
-                    video = self.upload_queue.get(timeout=1.0)
-                    self._process_upload(video)
-                except queue.Empty:
-                    # No uploads in queue, wait and check again
+                video = self._next_upload()
+                if video is None:
+                    time.sleep(1.0)  # Nothing to do yet
                     continue
+                self._process_upload(video)
 
             except Exception as e:
                 self.logger.error(f"Upload worker error: {e}", exc_info=True)
                 time.sleep(5)  # Brief pause before retry
 
         self.logger.info("Upload worker thread stopped")
+
+    def _next_upload(self) -> Optional[VideoFile]:
+        """The video to upload next, or None if nothing is due."""
+        pending = self.storage.get_pending_uploads()
+        failed = self.storage.get_retry_queue()
+        self.upload_backlog = len(pending) + len(failed)
+
+        # WHY hold later parts: if part 1 failed, uploading part 2 now
+        #   would put the parts on YouTube out of order. Later parts of
+        #   that session wait until part 1 is retried and uploaded.
+        held = _held_parts(failed)
+        pending = [v for v in pending if not held(v)]
+        failed = [v for v in failed if not held(v)]
+        if pending:
+            return pending[0]
+
+        if self.retry_all_failed.is_set():
+            # Make every failed video due now, once each
+            self.retry_all_failed.clear()
+            self.forced_retries = {video.id for video in failed}
+        now = datetime.now()
+        for video in failed:
+            next_retry = video.next_retry_at
+            forced = video.id in self.forced_retries
+            if forced or next_retry is None or next_retry <= now:
+                self.forced_retries.discard(video.id)
+                return video
+        return None
 
     def _process_upload(self, video: VideoFile):
         """
@@ -819,16 +858,25 @@ class RecorderService:
             self.logger.info(f"Starting upload: {video.filename}")
 
             # Mark upload started and activate BLUE LED
-            self.storage.mark_upload_started(video)
+            if not self.storage.mark_upload_started(video):
+                # WHY pause: the video stays pending, so the worker would
+                #   pick it again at once and upload it in a loop
+                self.logger.error(f"Skipping upload of {video.filename} for now")
+                time.sleep(UPLOAD_SKIP_PAUSE_SECONDS)
+                return
             self.led.set_upload_active(True)
 
-            # Generate timestamp for video title
-            timestamp = video.created_at.strftime("%Y-%m-%d %H:%M:%S")
+            # Title: the session's start time and the chunk's part number,
+            # both read from the chunk's name (a single-file recording from
+            # before chunking has no part: use its save time)
+            chunk = parse_chunk_name(video.filename)
+            started_at, part = chunk if chunk else (video.created_at, None)
 
             # Upload video
             result = self.uploader.upload_video(
                 video_path=str(video.filepath),
-                timestamp=timestamp,
+                timestamp=started_at.strftime("%Y-%m-%d %H:%M:%S"),
+                part=part,
             )
 
             if result.success:
@@ -847,24 +895,12 @@ class RecorderService:
                 error_msg = result.error_message or "Unknown error"
                 self.logger.error(f"Upload failed: {video.filename} - {error_msg}")
 
-                # Mark as failed in storage
-                self.storage.mark_upload_failed(video, error_msg)
-
-                # Check if we should retry
-                if video.upload_attempts < MAX_UPLOAD_RETRIES:
-                    self.logger.info(
-                        f"Will retry upload after {RETRY_DELAY_SECONDS}s "
-                        f"(attempt {video.upload_attempts + 1}/{MAX_UPLOAD_RETRIES})",
-                    )
-                    # Wait before retry (only if system is idle)
-                    self._wait_for_retry(RETRY_DELAY_SECONDS)
-                    # Re-queue for retry
-                    self.upload_queue.put(video)
+                if result.status == UploadStatus.INVALID_FILE:
+                    # Missing, too small, too large: retrying cannot help
+                    self.storage.mark_upload_rejected(video, error_msg)
                 else:
-                    self.logger.error(
-                        f"Upload failed permanently after "
-                        f"{MAX_UPLOAD_RETRIES} attempts: {video.filename}",
-                    )
+                    # The worker retries it when due (see next_retry_at)
+                    self.storage.mark_upload_failed(video, error_msg)
 
         except Exception as e:
             self.logger.error(
@@ -879,33 +915,6 @@ class RecorderService:
 
             with self.upload_lock:
                 self.currently_uploading = None
-
-    def _wait_for_retry(self, delay_seconds: int):
-        """
-        Wait before retrying upload.
-
-        Only retry when system is idle (not recording).
-
-        Args:
-            delay_seconds: How long to wait
-        """
-        self.logger.info(f"Waiting {delay_seconds}s before retry...")
-        start_time = time.time()
-
-        while time.time() - start_time < delay_seconds:
-            if not self.running:
-                return  # Shutting down
-
-            # Wait, but check frequently if we should stop
-            time.sleep(1)
-
-        # After delay, wait until system is idle (not recording)
-        while self.state == SystemState.RECORDING:
-            if not self.running:
-                return
-            time.sleep(1)
-
-        self.logger.info("Retry delay complete, system idle")
 
     # =========================================================================
     # CLEANUP OPERATIONS
@@ -985,11 +994,19 @@ class RecorderService:
         - Silent operation - just tracks and updates LED
         """
         self.logger.info("Network monitor thread started")
+        first_check = True  # the service start already retries failed uploads
 
         while self.running:
             try:
                 # Check internet connectivity
                 is_connected = check_internet_connectivity()
+
+                # Internet back: retry every failed upload now, without
+                # waiting for each one's backoff delay
+                if is_connected and not self.internet_connected and not first_check:
+                    self.logger.info("Internet is back, retrying failed uploads")
+                    self.retry_all_failed.set()
+                first_check = False
 
                 # Store status for metrics
                 self.internet_connected = is_connected
