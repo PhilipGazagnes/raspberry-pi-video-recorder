@@ -643,7 +643,8 @@ class RecorderService:
         #   auto-stop handler. On a manual stop that would log a false
         #   "duration limit" stop and re-enter this method for nothing.
         session.on_complete = None
-        session.stop()
+        if session.state != RecordingState.IDLE:  # auto-stop already stopped it
+            session.stop()
         session.cleanup()  # Clean up monitoring thread and resources
 
         if session_dir:
