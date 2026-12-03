@@ -60,11 +60,11 @@ LED Red:     GPIO 19 (pin 35) + GND (pin 39)
 # Test GPIO import
 python -c "import RPi.GPIO; print('✓ GPIO OK')"
 
-# Test LEDs (cycles through every status pattern)
-python -c "from hardware import LEDController; led = LEDController(); led.test_sequence(); led.cleanup()"
+# Test LEDs (steady green, orange, red, then blinking green)
+python -c "import logging; logging.basicConfig(level=logging.INFO); from hardware import LEDController; led = LEDController(); led.test_sequence(); led.cleanup()"
 
 # Test button (logs each press for 10 seconds)
-python -c "from hardware import ButtonController; b = ButtonController(); b.test_button(); b.cleanup()"
+python -c "import logging; logging.basicConfig(level=logging.INFO); from hardware import ButtonController; b = ButtonController(); b.test_button(); b.cleanup()"
 
 # Test camera
 v4l2-ctl --list-devices
