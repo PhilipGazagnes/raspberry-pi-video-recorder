@@ -138,9 +138,14 @@ NETWORK_CHECK_HOST = "8.8.8.8"  # Google DNS - reliable external host
 NETWORK_CHECK_PORT = 53  # DNS port
 
 # Video Settings
-VIDEO_WIDTH = 1920
-VIDEO_HEIGHT = 1080
-VIDEO_FPS = 30
+# WHY resolution and fps come from .env: each Pi has its own camera.
+# Context: a USB camera only offers fixed modes (e.g. 1280x720). If we ask
+#   for a mode it lacks, the driver silently picks another one, so the
+#   recording size no longer matches the setting. Set them per machine.
+# Check a camera's modes: v4l2-ctl -d /dev/video0 --list-formats-ext
+VIDEO_WIDTH = int(os.getenv("VIDEO_WIDTH", "1920"))
+VIDEO_HEIGHT = int(os.getenv("VIDEO_HEIGHT", "1080"))
+VIDEO_FPS = int(os.getenv("VIDEO_FPS", "30"))
 VIDEO_CODEC = "libx264"
 VIDEO_PRESET = "ultrafast"  # FFmpeg encoding preset
 VIDEO_CRF = 23  # Constant Rate Factor (quality)

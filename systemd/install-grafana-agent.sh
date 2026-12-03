@@ -53,6 +53,18 @@ if [ ${#MISSING_VARS[@]} -gt 0 ]; then
     exit 1
 fi
 
+# WHY check the URL endings: Grafana Cloud shows the Loki URL without its
+# push path. Without it every log push fails with HTTP 405.
+# Add the path if it is missing, so a copied base URL still works.
+case "$PROMETHEUS_URL" in
+    */api/prom/push) ;;
+    *) PROMETHEUS_URL="${PROMETHEUS_URL%/}/api/prom/push" ;;
+esac
+case "$LOKI_URL" in
+    */loki/api/v1/push) ;;
+    *) LOKI_URL="${LOKI_URL%/}/loki/api/v1/push" ;;
+esac
+
 echo "✅ Credentials validated"
 echo ""
 
@@ -84,31 +96,42 @@ VERSION="v0.40.2"
 FILENAME="grafana-agent-linux-${AGENT_ARCH}.zip"
 DOWNLOAD_URL="https://github.com/grafana/agent/releases/download/${VERSION}/${FILENAME}"
 
-echo "Step 1: Downloading Grafana Agent ${VERSION}..."
-cd /tmp
-wget -q --show-progress "$DOWNLOAD_URL" || {
-    echo "❌ Download failed"
-    exit 1
-}
-echo "✅ Downloaded"
-echo ""
+# WHY skip the download when installed: re-running the script (to apply
+# new credentials or labels) should not depend on GitHub being reachable.
+# A stuck download once blocked a simple config update.
+if /usr/local/bin/grafana-agent --version 2>/dev/null | grep -q "${VERSION}"; then
+    echo "Steps 1-4: Grafana Agent ${VERSION} already installed, skipping download"
+    echo ""
+else
+    echo "Step 1: Downloading Grafana Agent ${VERSION}..."
+    cd /tmp
+    rm -f "$FILENAME"
+    # --timeout: give up instead of hanging forever on a stalled connection
+    wget -q --timeout=60 --tries=3 "$DOWNLOAD_URL" || {
+        echo "❌ Download failed"
+        exit 1
+    }
+    echo "✅ Downloaded"
+    echo ""
 
-echo "Step 2: Extracting..."
-unzip -q "$FILENAME"
-echo "✅ Extracted"
-echo ""
+    echo "Step 2: Extracting..."
+    unzip -q -o "$FILENAME"
+    echo "✅ Extracted"
+    echo ""
 
-echo "Step 3: Installing to /usr/local/bin..."
-sudo cp grafana-agent-linux-${AGENT_ARCH} /usr/local/bin/grafana-agent
-sudo chmod +x /usr/local/bin/grafana-agent
-echo "✅ Installed"
-echo ""
+    echo "Step 3: Installing to /usr/local/bin..."
+    sudo cp grafana-agent-linux-${AGENT_ARCH} /usr/local/bin/grafana-agent
+    sudo chmod +x /usr/local/bin/grafana-agent
+    echo "✅ Installed"
+    echo ""
 
-echo "Step 4: Cleaning up..."
-rm grafana-agent-linux-${AGENT_ARCH}
-rm "$FILENAME"
-echo "✅ Cleaned up"
-echo ""
+    echo "Step 4: Cleaning up..."
+    rm grafana-agent-linux-${AGENT_ARCH}
+    rm "$FILENAME"
+    echo "✅ Cleaned up"
+    echo ""
+    cd - > /dev/null
+fi
 
 echo "Step 5: Creating configuration directory..."
 sudo mkdir -p /etc/grafana-agent
@@ -201,6 +224,11 @@ logs:
         #         instance: ${INSTANCE_LABEL}
         #         __path__: /var/log/syslog
 EOF
+
+# WHY 600 and owned by the agent's user: the config holds the Grafana
+# Cloud token. "tee" creates it readable by every user on the Pi.
+sudo chown "$CURRENT_USER:$CURRENT_USER" /etc/grafana-agent/config.yaml
+sudo chmod 600 /etc/grafana-agent/config.yaml
 
 echo "✅ Configuration created"
 echo ""
