@@ -20,8 +20,8 @@ BOOTING → READY → RECORDING → PROCESSING → READY
 - **READY** (green steady): press the button to start recording.
 - **RECORDING** (green blinking, 1 s on / 1 s off): press to stop. Recording also
   stops on its own after `MAX_SESSION_DURATION` (3 hours).
-- **PROCESSING** (orange, 2-3 s): the last chunk is closed and moved into storage,
-  then the system is READY again. Presses are ignored.
+- **PROCESSING** (orange, under a second): the last chunk is closed and moved into
+  storage, then the system is READY again. Presses are ignored.
 - **ERROR** (red): disk full, camera missing or save failed. Press to retry the
   checks.
 
@@ -35,8 +35,9 @@ In the background:
 - **Network**: checked every 30 s; the white LED is on when the internet is up.
 - **Cleanup**: every hour, uploaded videos older than 7 days (or beyond the 20 most
   recent) are deleted from the Pi.
-- **Recovery**: at start, any chunk left unsaved (crash, power loss) is saved;
-  a cut-off chunk fails validation and goes to `corrupted/`.
+- **Recovery**: at start, any chunk left unsaved (crash, power loss) is saved and
+  uploaded: chunks are fragmented MP4, so one cut off mid-write still plays up to
+  the cut. A file that fails validation goes to `corrupted/`.
 
 ### Files on disk
 

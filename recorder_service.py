@@ -20,7 +20,7 @@ State Flow:
 Button Logic (short and long presses do the same thing):
 - READY: Press = start recording
 - RECORDING: Press = stop
-- PROCESSING: Brief state while saving (2-3 seconds), button disabled
+- PROCESSING: Brief state while saving the last chunk, button disabled
 - ERROR: Press = attempt recovery
 
 Upload Queue:
@@ -512,9 +512,9 @@ class RecorderService:
         """
         Transition to PROCESSING state (saving to storage).
 
-        This is a BRIEF state (2-3 seconds) while:
-        - Stopping FFmpeg
-        - Moving file to storage
+        This is a BRIEF state (under a second) while:
+        - Stopping FFmpeg (closes the last chunk)
+        - Moving that chunk to storage
         - Saving metadata to database
         - Validating video
 
@@ -567,7 +567,7 @@ class RecorderService:
         elif self.state == SystemState.RECORDING:
             self._stop_recording()
         elif self.state == SystemState.PROCESSING:
-            # Must wait for storage save to complete (2-3 seconds)
+            # Must wait for the last chunk to be saved (under a second)
             self.logger.debug("Press ignored in PROCESSING state (busy)")
         elif self.state == SystemState.ERROR:
             self._attempt_recovery()
