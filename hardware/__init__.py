@@ -10,6 +10,7 @@ Public API:
     - HardwareFactory: Factory for creating hardware components
     - create_gpio: Quick GPIO creation with auto-detection
     - GPIOInterface: GPIO contract
+    - LEDPattern: LED status patterns (READY, RECORDING, ...)
     - LEDController: LED status display controller
     - ButtonController: Button input controller
 
@@ -26,6 +27,7 @@ Usage:
     button = ButtonController()
 """
 
+from hardware.constants import LEDPattern
 from hardware.controllers.button_controller import ButtonController
 from hardware.controllers.led_controller import LEDController
 from hardware.factory import HardwareFactory, create_gpio
@@ -36,5 +38,6 @@ __all__ = [
     "GPIOInterface",
     "HardwareFactory",
     "LEDController",
+    "LEDPattern",
     "create_gpio",
 ]

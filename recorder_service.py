@@ -60,8 +60,7 @@ from config.settings import (
     YOUTUBE_PLAYLIST_ID,
 )
 from core.network import check_internet_connectivity
-from hardware import ButtonController, LEDController
-from hardware.constants import LEDPattern
+from hardware import ButtonController, LEDController, LEDPattern
 from recording import CameraManager, RecordingSession, generate_filename
 from storage import StorageController, VideoFile
 from upload import UploadController

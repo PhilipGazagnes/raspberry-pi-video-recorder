@@ -66,7 +66,7 @@ tests/
 
 ## What's Tested
 
-### Hardware Module (12 tests)
+### Hardware Module (7 tests)
 - **LEDController**: Status patterns, blinking, error flashing
 - **ButtonController**: Press detection, callbacks, debouncing
 - **Factory**: GPIO creation with different modes

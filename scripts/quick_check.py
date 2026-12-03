@@ -161,7 +161,7 @@ def quick_check() -> bool:
     video_path = STORAGE_BASE_PATH / f"quick_check_{timestamp}.mp4"
 
     try:
-        # Emit "recording started" feedback
+        # Log "recording started" progress
         logger.info(f"📢 {MESSAGE_RECORDING_START}")
 
         # Try direct FFmpeg capture from built-in camera (works on macOS/Linux with camera)
@@ -242,7 +242,7 @@ def quick_check() -> bool:
             session.stop()
             session.cleanup()
 
-        # Emit "recording ended" feedback
+        # Log "recording ended" progress
         logger.info(f"📢 {MESSAGE_RECORDING_END}")
 
         # Verify file exists
@@ -292,7 +292,7 @@ def quick_check() -> bool:
     logger.info("\n[5/5] Uploading to YouTube...")
 
     try:
-        # Emit "upload started" feedback
+        # Log "upload started" progress
         logger.info(f"📢 {MESSAGE_UPLOAD_START}")
 
         # Initialize upload
@@ -324,7 +324,7 @@ def quick_check() -> bool:
             if success:
                 logger.info(f"✅ Upload successful: {youtube_url}")
 
-                # Emit "upload successful" feedback
+                # Log "upload successful" progress
                 logger.info(f"📢 {MESSAGE_UPLOAD_SUCCESS}")
 
                 # Optional cleanup: delete temp video file after successful upload
@@ -348,7 +348,7 @@ def quick_check() -> bool:
 
             logger.error(f"❌ Upload failed: {upload_result.error_message}")
 
-            # Emit "upload failed" feedback
+            # Log "upload failed" progress
             logger.info(f"📢 {MESSAGE_UPLOAD_FAILED}")
 
             # Optional cleanup on failure

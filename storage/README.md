@@ -217,8 +217,7 @@ def test_save_recording():
 ## Integration with Hardware Module
 
 ```python
-from hardware import LEDController
-from hardware.constants import LEDPattern
+from hardware import LEDController, LEDPattern
 from storage import StorageController
 
 led = LEDController()
