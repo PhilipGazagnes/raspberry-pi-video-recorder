@@ -9,6 +9,7 @@ Guidelines:
 - Keep values generic and domain-agnostic
 """
 
+import logging
 import os
 from pathlib import Path
 
@@ -16,6 +17,29 @@ from dotenv import load_dotenv
 
 # Load environment variables from .env file
 load_dotenv()
+
+
+def _env_int(name: str, default: int) -> int:
+    """Read a positive integer from the environment, or use the default.
+
+    WHY not plain int(os.getenv(...))?
+    Context: settings are imported when the service starts. A typo in .env
+      ("3h", "0") would crash it at every restart (systemd crash loop).
+      A bad value is logged and replaced by the default instead.
+    "or" also covers an empty value ("NAME=" in .env).
+    """
+    raw = os.getenv(name) or str(default)
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if value < 1:
+        logging.getLogger(__name__).warning(
+            f"Invalid {name}={raw!r} in .env, using default {default}",
+        )
+        return default
+    return value
+
 
 # =============================================================================
 # HARDWARE CONFIGURATION
@@ -92,8 +116,8 @@ LED_UPLOAD_BLINK_INTERVAL = 0.5  # Seconds (on/off each 0.5s = 1.0s cycle)
 # Recording Durations (in seconds)
 # WHY the session maximum comes from .env: each site decides how long one
 #   session may last (default 3 h). Reaching it stops the recording like a
-#   button press. "or" also covers an empty value -> default.
-MAX_SESSION_DURATION = int(os.getenv("MAX_SESSION_DURATION") or "10800")
+#   button press.
+MAX_SESSION_DURATION = _env_int("MAX_SESSION_DURATION", 10800)
 # A session is cut into chunks of this length, each uploaded as soon as it
 #   is closed while the next one records.
 CHUNK_DURATION = 600  # 10 minutes
@@ -110,10 +134,9 @@ NETWORK_CHECK_PORT = 53  # DNS port
 #   for a mode it lacks, the driver silently picks another one, so the
 #   recording size no longer matches the setting. Set them per machine.
 # Check a camera's modes: v4l2-ctl -d /dev/video0 --list-formats-ext
-# "or" also covers an empty value ("VIDEO_WIDTH=" in .env) -> default
-VIDEO_WIDTH = int(os.getenv("VIDEO_WIDTH") or "1920")
-VIDEO_HEIGHT = int(os.getenv("VIDEO_HEIGHT") or "1080")
-VIDEO_FPS = int(os.getenv("VIDEO_FPS") or "30")
+VIDEO_WIDTH = _env_int("VIDEO_WIDTH", 1920)
+VIDEO_HEIGHT = _env_int("VIDEO_HEIGHT", 1080)
+VIDEO_FPS = _env_int("VIDEO_FPS", 30)
 VIDEO_CODEC = "libx264"
 VIDEO_PRESET = "ultrafast"  # FFmpeg encoding preset
 VIDEO_CRF = 23  # Constant Rate Factor (quality)
@@ -167,7 +190,8 @@ ENABLE_FFMPEG_VALIDATION = True  # Use FFmpeg for video validation
 
 # Cleanup Configuration (local files)
 # Uploaded videos are deleted from the Pi after UPLOADED_RETENTION_DAYS, or when
-#   there are more than MAX_UPLOADED_VIDEOS (20 = about one 3 h session).
+#   there are more than MAX_UPLOADED_VIDEOS
+#   (20 = about one 3 h session of 10-min chunks).
 CLEANUP_INTERVAL_SECONDS = 3600  # 1 hour
 CLEANUP_BATCH_SIZE = 10  # Files per batch during cleanup
 AUTO_CLEANUP_ENABLED = True
