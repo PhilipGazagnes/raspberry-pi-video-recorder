@@ -50,6 +50,7 @@ from config.settings import (
     CLEANUP_INTERVAL_SECONDS,
     CONTROL_FILE,
     DEFAULT_RECORDING_DURATION,
+    DIR_RECORDING,
     HEARTBEAT_FILE,
     HEARTBEAT_INTERVAL,
     MAX_UPLOAD_RETRIES,
@@ -509,10 +510,11 @@ class RecorderService:
             self._transition_to_error("Camera not available")
             return
 
-        # Generate output filename with timestamp (includes milliseconds)
-        pending_dir = STORAGE_BASE_PATH / "pending"
-        pending_dir.mkdir(parents=True, exist_ok=True)
-        self.current_output_file = generate_filename(pending_dir, extension="mp4")
+        # FFmpeg writes to a work folder; storage moves the finished file
+        # to pending/ (filename has a timestamp with milliseconds)
+        recording_dir = STORAGE_BASE_PATH / DIR_RECORDING
+        recording_dir.mkdir(parents=True, exist_ok=True)
+        self.current_output_file = generate_filename(recording_dir, extension="mp4")
 
         # Create recording session
         self.current_session = RecordingSession(camera_manager=self.camera)

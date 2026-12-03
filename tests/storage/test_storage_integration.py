@@ -25,6 +25,9 @@ from storage.factory import StorageFactory, create_storage
 # Import implementations
 from storage.implementations.mock_storage import MockStorage
 
+# Import managers (internal, tested directly)
+from storage.managers.file_manager import FileManager
+
 # Import models
 from storage.models.video_file import StorageStats, VideoFile
 
@@ -409,6 +412,29 @@ class TestMockStorage:
         # Check operation log
         assert len(mock_storage.operation_log) > 0
         assert any("save_video" in op for op in mock_storage.operation_log)
+
+
+# =============================================================================
+# FILE MANAGER TESTS (real files in a temp folder)
+# =============================================================================
+
+
+class TestFileManager:
+    """Test physical file operations"""
+
+    def test_save_file_moves_source(self, tmp_path):
+        """Saving a recording leaves exactly one file: the one in pending/"""
+        work_dir = tmp_path / "recording"
+        work_dir.mkdir()
+        source = work_dir / "raw.mp4"
+        source.write_bytes(b"video data")
+        file_manager = FileManager(tmp_path / "storage")
+
+        saved = file_manager.save_file(source)
+
+        assert not source.exists()
+        assert saved.read_bytes() == b"video data"
+        assert list(file_manager.pending_dir.iterdir()) == [saved]
 
 
 # =============================================================================
