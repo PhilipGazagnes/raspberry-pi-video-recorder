@@ -512,7 +512,7 @@ class RecorderService:
         """
         Transition to PROCESSING state (saving to storage).
 
-        This is a BRIEF state (under a second) while:
+        This is a BRIEF state (about a second, a few on a slow SD card):
         - Stopping FFmpeg (closes the last chunk)
         - Moving that chunk to storage
         - Saving metadata to database
@@ -567,7 +567,7 @@ class RecorderService:
         elif self.state == SystemState.RECORDING:
             self._stop_recording()
         elif self.state == SystemState.PROCESSING:
-            # Must wait for the last chunk to be saved (under a second)
+            # Must wait for the last chunk to be saved (about a second)
             self.logger.debug("Press ignored in PROCESSING state (busy)")
         elif self.state == SystemState.ERROR:
             self._attempt_recovery()
