@@ -180,8 +180,12 @@ MAX_UPLOADED_VIDEOS = 20  # Maximum videos in uploaded directory
 UPLOADED_RETENTION_DAYS = 7  # Days to keep uploaded videos
 
 # Upload Retry Configuration
-MAX_UPLOAD_RETRIES = 2
+# A failed upload is retried forever: first after RETRY_DELAY_SECONDS, then
+#   the delay doubles at each failure, up to RETRY_MAX_DELAY_SECONDS.
+#   When the internet comes back (and at start) every failed video is
+#   retried at once.
 RETRY_DELAY_SECONDS = 300  # 5 minutes
+RETRY_MAX_DELAY_SECONDS = 3600  # 1 hour
 
 # File Validation
 MIN_VIDEO_SIZE_BYTES = 1 * 1024 * 1024  # 1 MB minimum
@@ -248,6 +252,9 @@ LOG_REBOOT_TRIGGER_FILE = "reboot_trigger.log"
 
 # Video Metadata (GENERIC - customize for your use case)
 SESSION_TITLE_PREFIX = "Video Session"  # Change to match your domain
+# Added to a chunk's title, after the session's day and time
+#   ("Mercredi 03/12/2026 - 16:07 - partie 2")
+VIDEO_TITLE_PART_FORMAT = " - partie {part}"
 DEFAULT_VIDEO_TAGS = ["recording", "session"]  # Customize tags
 DEFAULT_PRIVACY_STATUS = "unlisted"  # public, private, or unlisted
 

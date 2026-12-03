@@ -200,17 +200,12 @@ class StorageController:
             # Move to failed directory
             video = self.storage.move_video(video, DIR_FAILED)
 
+            next_retry = video.next_retry_at
+            when = next_retry.strftime("%H:%M:%S") if next_retry else "later"
             self.logger.warning(
                 f"Upload failed: {video.filename} "
-                f"(attempt {video.upload_attempts}): {error}",
+                f"(attempt {video.upload_attempts}, next retry {when}): {error}",
             )
-
-            # Check if exceeded retry limit
-            if not video.can_retry:
-                self.logger.error(
-                    f"Video exceeded retry limit: {video.filename} "
-                    f"({video.upload_attempts} attempts)",
-                )
 
             return True
 
@@ -220,21 +215,42 @@ class StorageController:
 
     def get_pending_uploads(self) -> List[VideoFile]:
         """
-        Get all videos pending upload.
+        Get all videos pending upload, oldest first.
+
+        WHY oldest first: a session's chunks must reach YouTube in order
+        (part 1 before part 2). Chunks saved in the same second (recovery)
+        are ordered by name, which ends with the part number.
 
         Returns:
             List of pending VideoFile objects
         """
-        return self.storage.list_videos(status=UploadStatus.PENDING)
+        return _oldest_first(self.storage.list_videos(status=UploadStatus.PENDING))
 
     def get_retry_queue(self) -> List[VideoFile]:
         """
-        Get videos that need upload retry.
+        Get every failed video, oldest first (retries are unlimited).
 
         Returns:
-            List of failed videos eligible for retry
+            List of failed videos; next_retry_at says when each is due
         """
-        return self.storage.get_retry_queue()
+        return _oldest_first(self.storage.get_retry_queue())
+
+    def fail_interrupted_uploads(self) -> int:
+        """
+        Mark uploads cut off by a crash or restart as failed.
+
+        WHY: an upload in progress when the service stopped stays
+        "in_progress" in the database, and nothing picks that status up.
+        As failed, it is retried like any other failed upload.
+        Call at startup only (no upload is running then).
+
+        Returns:
+            Number of videos marked failed
+        """
+        interrupted = self.storage.list_videos(status=UploadStatus.IN_PROGRESS)
+        for video in interrupted:
+            self.mark_upload_failed(video, "Upload interrupted by a restart")
+        return len(interrupted)
 
     def get_video_by_filename(self, filename: str) -> Optional[VideoFile]:
         """Get video by filename"""
@@ -417,3 +433,8 @@ class StorageController:
     def __del__(self):
         """Destructor - ensure cleanup"""
         self.cleanup()
+
+
+def _oldest_first(videos: List[VideoFile]) -> List[VideoFile]:
+    """Sort videos by creation time, then name (part number)."""
+    return sorted(videos, key=lambda v: (v.created_at, v.filename))

@@ -235,10 +235,25 @@ class TestUploadController:
             timestamp="2025-10-24 12:30:45",
         )
 
-        # Check that title was formatted
+        # Check that title was formatted (day name and date, no part)
         last_upload = mock.get_last_upload()
         assert last_upload is not None
-        assert "2025-10-24" in last_upload["title"]
+        assert last_upload["title"] == "Vendredi 24/10/2025 - 12:30"
+
+    def test_controller_adds_part_to_title(self, temp_video_file):
+        """A chunk's title is the session start plus its part number"""
+        mock = MockUploader(simulate_timing=False)
+        controller = UploadController(uploader=mock)
+
+        controller.upload_video(
+            video_path=temp_video_file,
+            timestamp="2025-10-24 12:30:45",
+            part=2,
+        )
+
+        last_upload = mock.get_last_upload()
+        assert last_upload is not None
+        assert last_upload["title"] == "Vendredi 24/10/2025 - 12:30 - partie 2"
 
     def test_controller_test_connection(self):
         """UploadController can test connection"""

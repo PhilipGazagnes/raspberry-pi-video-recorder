@@ -9,7 +9,7 @@ import logging
 import shutil
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from recording.constants import FILENAME_FORMAT, MIN_FREE_SPACE_GB
 
@@ -42,6 +42,33 @@ def generate_filename(
     milliseconds = now.microsecond // 1000
     filename = f"{timestamp}_{milliseconds:03d}.{extension}"
     return base_path / filename
+
+
+def parse_chunk_name(filename: str) -> Optional[Tuple[datetime, int]]:
+    """
+    Read the session start time and part number from a chunk's name.
+
+    Chunk names are "<session folder>_partNNN.mp4", and the session folder
+    is named by generate_filename(), so the name holds both values.
+
+    Args:
+        filename: Chunk file name (e.g. from VideoFile.filename)
+
+    Returns:
+        (session start, part number), or None if the name is not a chunk's
+        (e.g. a single-file recording from before chunking)
+
+    Example:
+        parse_chunk_name("recording_2026-12-03_160714_990_part002.mp4")
+        # Returns: (datetime(2026, 12, 3, 16, 7, 14, 990000), 2)
+    """
+    stem, _, part = Path(filename).stem.rpartition("_part")
+    session_name, _, milliseconds = stem.rpartition("_")
+    try:
+        start = datetime.strptime(session_name, FILENAME_FORMAT)
+        return start.replace(microsecond=int(milliseconds) * 1000), int(part)
+    except ValueError:
+        return None
 
 
 def check_disk_space(path: Path, required_gb: float = MIN_FREE_SPACE_GB) -> bool:

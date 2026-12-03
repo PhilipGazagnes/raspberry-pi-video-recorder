@@ -18,6 +18,7 @@ import pytest
 
 # Import constants
 from storage.constants import UploadStatus, VideoQuality
+from storage.controllers.storage_controller import StorageController
 
 # Import factory
 from storage.factory import StorageFactory, create_storage
@@ -111,21 +112,21 @@ class TestVideoFileModel:
         assert video.upload_error == "Network timeout"
         assert video.last_upload_attempt is not None
 
-    def test_can_retry_logic(self, sample_video_file):
-        """can_retry respects MAX_UPLOAD_RETRIES"""
+    def test_retry_delay_doubles_up_to_max(self, sample_video_file):
+        """Retries never stop; the delay doubles up to RETRY_MAX_DELAY"""
         video = sample_video_file
+        assert video.next_retry_at is None  # not failed
 
-        # Mark as failed - should be retryable
-        video.mark_upload_failed("Error 1")
-        assert video.can_retry is True
+        delays = []
+        for _ in range(6):
+            video.mark_upload_failed("Network error")
+            assert video.last_upload_attempt is not None
+            assert video.next_retry_at is not None
+            delay = video.next_retry_at - video.last_upload_attempt
+            delays.append(delay.total_seconds())
 
-        # Fail multiple times
-        video.mark_upload_failed("Error 2")
-        video.mark_upload_failed("Error 3")
-
-        # After MAX_UPLOAD_RETRIES (default 3), should not be retryable
-        assert video.upload_attempts == 3
-        assert video.can_retry is False
+        # RETRY_DELAY_SECONDS=300, RETRY_MAX_DELAY_SECONDS=3600
+        assert delays == [300, 600, 1200, 2400, 3600, 3600]
 
     def test_mark_corrupted(self, sample_video_file):
         """Marking as corrupted sets status and quality"""
@@ -388,7 +389,6 @@ class TestMockStorage:
 
         assert len(retry_queue) == 1
         assert retry_queue[0].id == video.id
-        assert retry_queue[0].can_retry is True
 
     def test_cleanup_old_videos(self, mock_storage):
         """MockStorage can cleanup old videos"""
@@ -504,7 +504,7 @@ class TestIntegration:
         mock_storage.update_video(video)
 
         assert video.upload_attempts == 1
-        assert video.can_retry is True
+        assert video.next_retry_at is not None
 
         # Get retry queue
         retry_queue = mock_storage.get_retry_queue()
@@ -533,3 +533,32 @@ class TestIntegration:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+class TestUploadOrder:
+    """Pending chunks are uploaded in recording order"""
+
+    def test_pending_uploads_oldest_first_then_part(self, mock_storage):
+        """Oldest first; same save time (recovery) is ordered by part"""
+        saved_at = datetime(2026, 12, 3, 16, 0, 0)  # noqa: DTZ001
+        names = [
+            ("s_part002.mp4", saved_at),
+            ("s_part001.mp4", saved_at),
+            ("newer.mp4", saved_at + timedelta(minutes=10)),
+        ]
+        for video_id, (name, created_at) in enumerate(names, start=1):
+            mock_storage._videos[video_id] = VideoFile(
+                id=video_id,
+                filename=name,
+                filepath=Path("/mock") / name,
+                created_at=created_at,
+            )
+        controller = StorageController(storage_impl=mock_storage)
+
+        pending = controller.get_pending_uploads()
+
+        assert [v.filename for v in pending] == [
+            "s_part001.mp4",
+            "s_part002.mp4",
+            "newer.mp4",
+        ]
