@@ -67,7 +67,10 @@ class MockStorage(StorageInterface):
         duration_seconds: Optional[int] = None,
     ) -> VideoFile:
         """
-        Save video (simulated - doesn't actually copy file).
+        Save video (simulated - the source file is not moved or read).
+
+        Unlike LocalStorage, the file stays at source_path, so callers
+        can use mocks with paths that don't exist.
 
         Args:
             source_path: Path to source (not actually read)

@@ -125,6 +125,10 @@ CAMERA_WARMUP_TIME = 1.0  # seconds
 STORAGE_BASE_PATH = Path("./temp_videos")  # /home/pi/videos
 
 # Directory Names (subdirectories under STORAGE_BASE_PATH)
+# WHY a separate work folder for recordings in progress?
+# Context: pending/ must only hold finished, saved videos. FFmpeg writes
+#   into DIR_RECORDING; storage then moves the finished file to pending/.
+DIR_RECORDING = "recording"
 DIR_PENDING = "pending"
 DIR_UPLOADED = "uploaded"
 DIR_FAILED = "failed"

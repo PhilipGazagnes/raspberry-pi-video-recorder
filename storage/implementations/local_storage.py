@@ -6,6 +6,7 @@ Coordinates all managers to provide complete storage functionality.
 """
 
 import logging
+import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
@@ -161,12 +162,18 @@ class LocalStorage(StorageInterface):
             return video
 
         except Exception as e:
-            # Clean up on error
+            # WHY move the file back instead of deleting it?
+            # Context: save_file moved the recording here, so this is the
+            #   only copy. Deleting it on a metadata error would lose the
+            #   video; putting it back keeps it for a retry or by hand.
             if dest_path and dest_path.exists():
                 try:
-                    self.file_manager.delete_file(dest_path)
-                except:
-                    pass
+                    shutil.move(str(dest_path), str(source_path))
+                except OSError as move_error:
+                    self.logger.error(
+                        f"Could not restore {dest_path} to {source_path}: "
+                        f"{move_error}",
+                    )
             raise StorageError(f"Failed to save video: {e}") from e
 
     def get_video(self, video_id: int) -> Optional[VideoFile]:

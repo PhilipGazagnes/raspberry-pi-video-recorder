@@ -102,7 +102,9 @@ class FileManager:
         custom_filename: Optional[str] = None,
     ) -> Path:
         """
-        Save file to storage.
+        Save file to storage by moving it there.
+
+        The source file no longer exists afterwards: storage owns it.
 
         Args:
             source_path: Path to source file
@@ -132,8 +134,12 @@ class FileManager:
             if dest_path.exists():
                 raise StorageError(f"File already exists: {filename}")
 
-            # Copy file
-            shutil.copy2(source_path, dest_path)
+            # WHY move, not copy?
+            # Context: a copy left the original behind, so every recording
+            #   used 2x its size and the original was never cleaned up.
+            # shutil.move is a cheap rename on the same filesystem, and
+            #   falls back to copy + delete across filesystems.
+            shutil.move(str(source_path), str(dest_path))
 
             self.logger.info(f"Saved file: {filename} -> {destination_dir}/")
             return dest_path
