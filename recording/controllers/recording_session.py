@@ -102,7 +102,7 @@ class RecordingSession:
 
         Args:
             output_file: Path where video will be saved
-            duration: Initial recording duration in seconds
+            duration: Recording duration in seconds (auto-stop after it)
 
         Returns:
             True if started successfully, False otherwise

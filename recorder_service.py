@@ -572,7 +572,11 @@ class RecorderService:
         # Transition to PROCESSING first (orange LED while saving)
         self._transition_to_processing()
 
-        # Stop the session
+        # WHY detach on_complete before stopping?
+        # Context: session.stop() fires on_complete, which is wired to the
+        #   auto-stop handler. On a manual stop that would log a false
+        #   "duration limit" stop and re-enter this method for nothing.
+        session.on_complete = None
         session.stop()
         session.cleanup()  # Clean up monitoring thread and resources
 
