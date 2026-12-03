@@ -648,13 +648,14 @@ class RecorderService:
         Called by RecordingSession for each chunk, while recording goes on
         (the last chunk is saved when the recording stops).
         """
-        # WHY drop a tiny trailing chunk: a stop just after a chunk boundary
-        #   leaves a chunk of a second or less. It fails the minimum size
-        #   check and would turn a normal stop into an error, for a second
-        #   of video. A tiny first chunk is kept: it is the whole recording.
+        # WHY drop an empty trailing chunk: if a stop lands just past a
+        #   chunk boundary, FFmpeg may open a chunk with no frames. It fails
+        #   validation and would turn a normal stop into an error. (Stopping
+        #   0.5 s early makes this rare.) An empty first chunk is kept, so a
+        #   failed recording still shows as an error.
         is_first = chunk.stem.endswith("_part001")
         if not is_first and chunk.stat().st_size < MIN_VIDEO_SIZE_BYTES:
-            self.logger.info(f"Dropping tiny last chunk: {chunk.name}")
+            self.logger.info(f"Dropping empty last chunk: {chunk.name}")
             chunk.unlink()
             return
 

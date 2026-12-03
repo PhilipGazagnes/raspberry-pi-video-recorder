@@ -79,8 +79,8 @@ SUPPORTED_VIDEO_FORMATS = [".mp4", ".avi", ".mov", ".mkv"]
 # Setting to 2 GB for practical limit (longer videos unlikely in your use case)
 MAX_VIDEO_FILE_SIZE = 5 * 1024 * 1024 * 1024  # 2 GB
 
-# Minimum file size (bytes) - sanity check for corrupted files
-MIN_VIDEO_FILE_SIZE = 1 * 1024 * 1024  # 1 MB
+# Minimum file size (bytes) - same floor as storage validation
+from config.settings import MIN_VIDEO_SIZE_BYTES as MIN_VIDEO_FILE_SIZE
 
 # =============================================================================
 # LOGGING CONFIGURATION
