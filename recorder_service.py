@@ -57,6 +57,8 @@ from config.settings import (
     NETWORK_CHECK_INTERVAL,
     RESTART_COUNTER_FILE,
     STORAGE_BASE_PATH,
+    YOUTUBE_CLEANUP_ENABLED,
+    YOUTUBE_CLEANUP_INTERVAL_SECONDS,
     YOUTUBE_PLAYLIST_ID,
 )
 from core.network import check_internet_connectivity
@@ -173,6 +175,8 @@ class RecorderService:
         # Cleanup worker
         self.cleanup_worker_thread: Optional[threading.Thread] = None
         self.last_cleanup_time = time.time()
+        # 0 = run the YouTube cleanup at the first chance after start
+        self.last_youtube_cleanup_time = 0.0
 
         # Network monitoring worker
         self.network_monitor_thread: Optional[threading.Thread] = None
@@ -961,6 +965,8 @@ class RecorderService:
 
                     self.last_cleanup_time = time.time()
 
+                self._run_youtube_cleanup_if_due()
+
                 # Sleep for 1 minute, then check again
                 time.sleep(60)
 
@@ -969,6 +975,20 @@ class RecorderService:
                 time.sleep(60)
 
         self.logger.info("Cleanup worker thread stopped")
+
+    def _run_youtube_cleanup_if_due(self):
+        """
+        Once a day, delete old unliked videos from the YouTube playlist.
+
+        Needs the internet; if it is down, tries again a minute later.
+        """
+        if not YOUTUBE_CLEANUP_ENABLED or not self.internet_connected:
+            return
+        since_last = time.time() - self.last_youtube_cleanup_time
+        if since_last < YOUTUBE_CLEANUP_INTERVAL_SECONDS:
+            return
+        self.last_youtube_cleanup_time = time.time()
+        self.uploader.cleanup_unliked_videos()
 
     # =========================================================================
     # NETWORK MONITORING

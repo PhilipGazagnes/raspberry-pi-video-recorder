@@ -11,13 +11,21 @@ This follows the same pattern as hardware/controllers/led_controller.py
 """
 
 import logging
-from datetime import datetime
-from typing import Any, Dict, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional
 
-from config.settings import VIDEO_TITLE_PART_FORMAT
+from config.settings import (
+    VIDEO_TITLE_PART_FORMAT,
+    YOUTUBE_CLEANUP_AFTER_DAYS,
+    YOUTUBE_CLEANUP_DRY_RUN,
+)
 from upload.constants import VIDEO_TITLE_PREFIX
 from upload.factory import create_uploader
-from upload.interfaces.uploader_interface import UploaderInterface, UploadResult
+from upload.interfaces.uploader_interface import (
+    RemoteVideo,
+    UploaderInterface,
+    UploadResult,
+)
 
 
 class UploadController:
@@ -192,6 +200,67 @@ class UploadController:
                 f"Expected: YYYY-MM-DD HH:MM:SS. Error: {e}",
             )
             return f"{VIDEO_TITLE_PREFIX} {timestamp}"
+
+    def cleanup_unliked_videos(
+        self,
+        after_days: int = YOUTUBE_CLEANUP_AFTER_DAYS,
+        dry_run: bool = YOUTUBE_CLEANUP_DRY_RUN,
+        now: Optional[datetime] = None,
+    ) -> List[str]:
+        """
+        Delete playlist videos older than after_days that have no like.
+
+        Covers the WHOLE default playlist, videos added by hand included.
+        A video with at least one like, or whose likes are hidden, is kept.
+
+        Args:
+            after_days: Minimum age (days since publishing) to delete
+            dry_run: Only log what would be deleted
+            now: Current time, for tests (default: now, UTC)
+
+        Returns:
+            Ids deleted (in dry run: ids that would be deleted). Empty list
+            if no playlist is set or on error: all errors are caught and
+            logged.
+        """
+        if not self.default_playlist_id:
+            self.logger.debug("YouTube cleanup skipped: no playlist set")
+            return []
+        now = now or datetime.now(timezone.utc)
+        try:
+            videos = self.uploader.list_playlist_videos(self.default_playlist_id)
+        except Exception as e:
+            self.logger.error(f"YouTube cleanup: cannot list playlist: {e}")
+            return []
+
+        too_old = now - timedelta(days=after_days)
+        expired = [v for v in videos if v.like_count == 0 and v.published_at < too_old]
+        self.logger.info(
+            f"YouTube cleanup: {len(expired)} of {len(videos)} playlist "
+            f"video(s) are older than {after_days} days with no like"
+            f"{' (dry run, nothing deleted)' if dry_run else ''}",
+        )
+        return [v.video_id for v in expired if self._delete_expired(v, now, dry_run)]
+
+    def _delete_expired(
+        self,
+        video: RemoteVideo,
+        now: datetime,
+        dry_run: bool,
+    ) -> bool:
+        """Delete one expired video (or log it in dry run); True if done."""
+        age_days = (now - video.published_at).days
+        label = f"{video.video_id} '{video.title}' ({age_days} days old)"
+        if dry_run:
+            self.logger.info(f"YouTube cleanup (dry run): would delete {label}")
+            return True
+        try:
+            self.uploader.delete_video(video.video_id)
+        except Exception as e:
+            self.logger.error(f"YouTube cleanup: failed to delete {label}: {e}")
+            return False
+        self.logger.warning(f"YouTube cleanup: deleted {label}")
+        return True
 
     def test_connection(self) -> bool:
         """
