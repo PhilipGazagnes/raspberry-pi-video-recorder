@@ -584,10 +584,14 @@ class RecorderService:
         1. Check storage space
         2. Create the session folder for the chunks
         3. Create recording session
-        4. Start camera
+        4. Start camera (orange LED meanwhile)
         5. Transition to RECORDING state
         """
         self.logger.info("Starting new recording session")
+
+        # Orange while the camera starts (about a second): the press is seen.
+        # Every failure below ends in ERROR (red), success in the green blink.
+        self.led.set_status(LEDPattern.PROCESSING)
 
         # Check storage space
         if not self.storage.check_space():
