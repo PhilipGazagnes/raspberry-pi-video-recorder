@@ -32,13 +32,6 @@ from config.settings import (
     LED_ERROR_STEP_DURATION,
     LED_RECORDING_PATTERN,
     LED_RECORDING_PAUSE_DURATION,
-    LED_RECORDING_STARTED_PATTERN,
-    LED_RECORDING_STARTED_PAUSE_DURATION,
-    LED_RECORDING_STARTED_REPEAT_COUNT,
-    LED_RECORDING_STARTED_STEP_DURATION,
-    LED_RECORDING_STARTING_PATTERN,
-    LED_RECORDING_STARTING_PAUSE_DURATION,
-    LED_RECORDING_STARTING_STEP_DURATION,
     LED_RECORDING_STEP_DURATION,
     LED_UPLOAD_BLINK_INTERVAL,
 )
@@ -416,83 +409,6 @@ class LEDController:
 
         # Restore original pattern
         self._restore_pattern(restore_pattern)
-
-    def flash_recording_started(self) -> None:
-        """
-        Flash green LED using 12-step pattern when recording starts.
-
-        Quick visual feedback that recording has begun.
-        After flashing, continues to recording pattern.
-
-        Uses LED_RECORDING_STARTED pattern from settings.
-
-        Example:
-            led.flash_recording_started()  # Quick flash when recording begins
-        """
-        self.logger.info("Flashing recording started")
-
-        # Run flash sequence in background thread (non-blocking)
-        flash_thread = threading.Thread(
-            target=self._recording_started_flash_worker,
-            daemon=True,
-            name="LED-Recording-Started-Flash",
-        )
-        flash_thread.start()
-
-    def _recording_started_flash_worker(self) -> None:
-        """
-        Background worker for recording started flash.
-
-        Executes recording started pattern, then switches to recording pattern.
-        """
-        # Stop any current animation
-        self._stop_blinking()
-
-        # Execute recording started pattern
-        self._start_pattern(
-            LED_RECORDING_STARTED_PATTERN,
-            LED_RECORDING_STARTED_STEP_DURATION,
-            LED_RECORDING_STARTED_PAUSE_DURATION,
-            repeat_count=LED_RECORDING_STARTED_REPEAT_COUNT,
-        )
-
-        # Wait for pattern thread to complete (join instead of sleep)
-        if self._blink_thread and self._blink_thread.is_alive():
-            # Calculate expected duration
-            cycle_time = (
-                12 * LED_RECORDING_STARTED_STEP_DURATION
-            ) + LED_RECORDING_STARTED_PAUSE_DURATION
-            total_time = cycle_time * LED_RECORDING_STARTED_REPEAT_COUNT
-            self._blink_thread.join(timeout=total_time + 0.5)
-
-        # Switch to recording pattern
-        self.set_status(LEDPattern.RECORDING)
-
-    def flash_starting(self) -> None:
-        """
-        Start pulsing LED immediately on button press.
-
-        Provides instant feedback that button was registered.
-        Continues pulsing during camera initialization.
-        Will be interrupted by flash_recording_started() when camera ready.
-
-        Uses LED_RECORDING_STARTING pattern from settings.
-
-        Example:
-            led.flash_starting()  # Immediate feedback on button press
-        """
-        self.logger.info("Starting pattern (button acknowledged)")
-
-        # Stop any current animation
-        self._stop_blinking()
-
-        # Start continuous starting pattern (no repeat limit)
-        self._start_pattern(
-            LED_RECORDING_STARTING_PATTERN,
-            LED_RECORDING_STARTING_STEP_DURATION,
-            LED_RECORDING_STARTING_PAUSE_DURATION,
-            repeat_count=None,  # Continuous until interrupted
-        )
 
     def _restore_pattern(self, pattern: LEDPattern) -> None:
         """
