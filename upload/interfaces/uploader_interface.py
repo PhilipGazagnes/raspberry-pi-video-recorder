@@ -8,6 +8,7 @@ not on concrete YouTube API implementation.
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from datetime import datetime
 from typing import List, Optional
 
 from upload.constants import UploadStatus
@@ -33,6 +34,24 @@ class UploadResult:
     error_message: Optional[str] = None
     upload_duration: float = 0.0
     file_size: int = 0
+
+
+@dataclass
+class RemoteVideo:
+    """
+    A video already on the platform (used by the playlist cleanup).
+
+    Attributes:
+        video_id: Platform video ID
+        title: Video title
+        published_at: When it was published (timezone-aware, UTC)
+        like_count: Number of likes, or None if the platform hides it
+    """
+
+    video_id: str
+    title: str
+    published_at: datetime
+    like_count: Optional[int]
 
 
 class UploaderInterface(ABC):
@@ -105,6 +124,33 @@ class UploaderInterface(ABC):
         Example:
             if not uploader.test_connection():
                 print("Cannot connect to YouTube")
+        """
+
+    @abstractmethod
+    def list_playlist_videos(self, playlist_id: str) -> List[RemoteVideo]:
+        """
+        List every video in a playlist, with its publish date and likes.
+
+        Args:
+            playlist_id: Playlist to read
+
+        Returns:
+            Videos in the playlist (empty list if none)
+
+        Raises:
+            UploaderError: If the platform cannot be reached or refuses
+        """
+
+    @abstractmethod
+    def delete_video(self, video_id: str) -> None:
+        """
+        Delete a video from the platform (cannot be undone).
+
+        Args:
+            video_id: Video to delete
+
+        Raises:
+            UploaderError: If the video cannot be deleted
         """
 
     @abstractmethod

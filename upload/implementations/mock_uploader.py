@@ -18,6 +18,7 @@ from upload.constants import (
     UploadStatus,
 )
 from upload.interfaces.uploader_interface import (
+    RemoteVideo,
     UploaderError,
     UploaderInterface,
     UploadResult,
@@ -66,6 +67,10 @@ class MockUploader(UploaderInterface):
 
         # Track upload history for testing
         self.upload_history: List[Dict[str, Any]] = []
+
+        # Videos "on the platform", per playlist (tests fill this)
+        self.playlists: Dict[str, List[RemoteVideo]] = {}
+        self.deleted_ids: List[str] = []
 
         self.logger.info(
             f"Mock Uploader initialized "
@@ -223,6 +228,17 @@ class MockUploader(UploaderInterface):
     # =========================================================================
     # TESTING HELPER METHODS
     # =========================================================================
+
+    def list_playlist_videos(self, playlist_id: str) -> List[RemoteVideo]:
+        """List the videos tests put in self.playlists[playlist_id]"""
+        return list(self.playlists.get(playlist_id, []))
+
+    def delete_video(self, video_id: str) -> None:
+        """Remove the video from every mock playlist and record the id"""
+        for playlist_id, videos in self.playlists.items():
+            self.playlists[playlist_id] = [v for v in videos if v.video_id != video_id]
+        self.deleted_ids.append(video_id)
+        self.logger.info(f"[MOCK] Deleted video {video_id}")
 
     def get_upload_history(self) -> List[Dict[str, Any]]:
         """
