@@ -386,6 +386,7 @@ class YouTubeUploader(UploaderInterface):
         videos.list gives each video's date and like count, 50 ids per call.
         Each call costs 1 quota unit.
         """
+        self._require_service()
         try:
             video_ids = self._list_playlist_video_ids(playlist_id)
             videos: List[RemoteVideo] = []
@@ -403,6 +404,14 @@ class YouTubeUploader(UploaderInterface):
                 f"Failed to list playlist {playlist_id}: {e.reason}",
                 status=self._parse_http_error(e),
             ) from e
+
+    def _require_service(self) -> None:
+        """Raise UploaderError if the API client could not be built."""
+        if self.youtube_service is None:
+            raise UploaderError(
+                "YouTube service not initialized",
+                status=UploadStatus.AUTH_ERROR,
+            )
 
     def _list_playlist_video_ids(self, playlist_id: str) -> List[str]:
         """Video ids of a playlist, following the pages."""
@@ -428,6 +437,7 @@ class YouTubeUploader(UploaderInterface):
 
     def delete_video(self, video_id: str) -> None:
         """Delete a video from YouTube (costs 50 quota units)."""
+        self._require_service()
         try:
             self.youtube_service.videos().delete(id=video_id).execute()
         except HttpError as e:

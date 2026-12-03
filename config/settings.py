@@ -270,6 +270,9 @@ YOUTUBE_CLEANUP_ENABLED = True
 YOUTUBE_CLEANUP_AFTER_DAYS = 7
 YOUTUBE_CLEANUP_DRY_RUN = True
 YOUTUBE_CLEANUP_INTERVAL_SECONDS = 86400  # once a day
+# Each deletion costs 50 of the 10,000 daily API quota units that uploads
+#   also need: 20 deletions = 1,000 units. A backlog is spread over days.
+YOUTUBE_CLEANUP_MAX_DELETES = 20
 
 # Upload Settings
 UPLOAD_CHUNK_SIZE = 10 * 1024 * 1024  # 10 MB chunks

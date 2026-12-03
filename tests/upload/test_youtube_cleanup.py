@@ -9,7 +9,10 @@ for real.
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from upload import RemoteVideo, UploadController
+from upload import RemoteVideo, UploadController, UploaderError, UploadStatus
+
+# Implementation classes are imported directly on purpose: these tests
+# check the implementations themselves (as test_upload_integration does).
 from upload.implementations.mock_uploader import MockUploader
 from upload.implementations.youtube_uploader import YouTubeUploader
 
@@ -71,6 +74,52 @@ def test_no_playlist_does_nothing() -> None:
     controller = UploadController(uploader=mock, playlist_id=None)
 
     assert controller.cleanup_unliked_videos(dry_run=False, now=NOW) == []
+
+
+def test_deletes_at_most_max_deletes_oldest_first() -> None:
+    controller = _controller(
+        [_video(f"v{days}", days_old=days, likes=0) for days in (8, 30, 20)],
+    )
+
+    deleted = controller.cleanup_unliked_videos(
+        dry_run=False,
+        now=NOW,
+        max_deletes=2,
+    )
+
+    assert deleted == ["v30", "v20"]
+
+
+class _QuotaExceededUploader(MockUploader):
+    def delete_video(self, video_id: str) -> None:
+        self.deleted_ids.append(video_id)  # record the attempt
+        raise UploaderError("quota", status=UploadStatus.QUOTA_EXCEEDED)
+
+
+def test_stops_on_quota_error() -> None:
+    mock = _QuotaExceededUploader(simulate_timing=False)
+    mock.playlists[PLAYLIST] = [
+        _video(f"v{i}", days_old=10 + i, likes=0) for i in range(3)
+    ]
+    controller = UploadController(uploader=mock, playlist_id=PLAYLIST)
+
+    deleted = controller.cleanup_unliked_videos(dry_run=False, now=NOW)
+
+    assert deleted == []
+    assert len(mock.deleted_ids) == 1  # no more attempts after the quota error
+
+
+def test_unreadable_playlist_returns_none() -> None:
+    class _Unreachable(MockUploader):
+        def list_playlist_videos(self, playlist_id: str) -> List[RemoteVideo]:
+            raise UploaderError("network down")
+
+    controller = UploadController(
+        uploader=_Unreachable(simulate_timing=False),
+        playlist_id=PLAYLIST,
+    )
+
+    assert controller.cleanup_unliked_videos(now=NOW) is None
 
 
 class _FakeRequest:

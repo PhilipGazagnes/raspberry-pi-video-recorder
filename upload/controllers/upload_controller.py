@@ -18,11 +18,12 @@ from config.settings import (
     VIDEO_TITLE_PART_FORMAT,
     YOUTUBE_CLEANUP_AFTER_DAYS,
     YOUTUBE_CLEANUP_DRY_RUN,
+    YOUTUBE_CLEANUP_MAX_DELETES,
 )
-from upload.constants import VIDEO_TITLE_PREFIX
+from upload.constants import VIDEO_TITLE_PREFIX, UploadStatus
 from upload.factory import create_uploader
 from upload.interfaces.uploader_interface import (
-    RemoteVideo,
+    UploaderError,
     UploaderInterface,
     UploadResult,
 )
@@ -206,7 +207,8 @@ class UploadController:
         after_days: int = YOUTUBE_CLEANUP_AFTER_DAYS,
         dry_run: bool = YOUTUBE_CLEANUP_DRY_RUN,
         now: Optional[datetime] = None,
-    ) -> List[str]:
+        max_deletes: int = YOUTUBE_CLEANUP_MAX_DELETES,
+    ) -> Optional[List[str]]:
         """
         Delete playlist videos older than after_days that have no like.
 
@@ -217,11 +219,13 @@ class UploadController:
             after_days: Minimum age (days since publishing) to delete
             dry_run: Only log what would be deleted
             now: Current time, for tests (default: now, UTC)
+            max_deletes: Most deletions in one run (oldest first); the rest
+                waits for the next run
 
         Returns:
-            Ids deleted (in dry run: ids that would be deleted). Empty list
-            if no playlist is set or on error: all errors are caught and
-            logged.
+            Ids deleted (in dry run: ids that would be deleted), an empty
+            list if no playlist is set, or None if the playlist could not
+            be read (try again later). All errors are caught and logged.
         """
         if not self.default_playlist_id:
             self.logger.debug("YouTube cleanup skipped: no playlist set")
@@ -231,7 +235,7 @@ class UploadController:
             videos = self.uploader.list_playlist_videos(self.default_playlist_id)
         except Exception as e:
             self.logger.error(f"YouTube cleanup: cannot list playlist: {e}")
-            return []
+            return None
 
         too_old = now - timedelta(days=after_days)
         expired = [v for v in videos if v.like_count == 0 and v.published_at < too_old]
@@ -240,27 +244,31 @@ class UploadController:
             f"video(s) are older than {after_days} days with no like"
             f"{' (dry run, nothing deleted)' if dry_run else ''}",
         )
-        return [v.video_id for v in expired if self._delete_expired(v, now, dry_run)]
-
-    def _delete_expired(
-        self,
-        video: RemoteVideo,
-        now: datetime,
-        dry_run: bool,
-    ) -> bool:
-        """Delete one expired video (or log it in dry run); True if done."""
-        age_days = (now - video.published_at).days
-        label = f"{video.video_id} '{video.title}' ({age_days} days old)"
-        if dry_run:
-            self.logger.info(f"YouTube cleanup (dry run): would delete {label}")
-            return True
-        try:
-            self.uploader.delete_video(video.video_id)
-        except Exception as e:
-            self.logger.error(f"YouTube cleanup: failed to delete {label}: {e}")
-            return False
-        self.logger.warning(f"YouTube cleanup: deleted {label}")
-        return True
+        expired.sort(key=lambda v: v.published_at)  # oldest first
+        deleted: List[str] = []
+        for video in expired[:max_deletes]:
+            age_days = (now - video.published_at).days
+            label = f"{video.video_id} '{video.title}' ({age_days} days old)"
+            if dry_run:
+                self.logger.info(f"YouTube cleanup (dry run): would delete {label}")
+                deleted.append(video.video_id)
+                continue
+            try:
+                self.uploader.delete_video(video.video_id)
+            except UploaderError as e:
+                self.logger.error(f"YouTube cleanup: failed to delete {label}: {e}")
+                # WHY stop: out of quota or not allowed (e.g. a video added
+                #   by hand from another account) - the next ones would fail
+                #   too, and each failed call still costs quota
+                if e.status in (UploadStatus.QUOTA_EXCEEDED, UploadStatus.AUTH_ERROR):
+                    break
+                continue
+            except Exception as e:
+                self.logger.error(f"YouTube cleanup: failed to delete {label}: {e}")
+                continue
+            self.logger.warning(f"YouTube cleanup: deleted {label}")
+            deleted.append(video.video_id)
+        return deleted
 
     def test_connection(self) -> bool:
         """

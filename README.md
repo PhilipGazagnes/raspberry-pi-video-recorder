@@ -37,7 +37,8 @@ In the background:
   recent) are deleted from the Pi.
 - **YouTube cleanup**: once a day, videos in `YOUTUBE_PLAYLIST_ID` (all of them,
   hand uploads included) published more than 7 days ago with no like are deleted
-  from YouTube. Liked videos are kept forever. Ships in dry run: it only logs.
+  from YouTube, at most 20 per day (API quota). Liked videos are kept forever.
+  Ships in dry run: it only logs.
 - **Recovery**: at start, any chunk left unsaved (crash, power loss) is saved;
   a cut-off chunk fails validation and goes to `corrupted/`.
 
