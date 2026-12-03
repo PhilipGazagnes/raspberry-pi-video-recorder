@@ -282,7 +282,7 @@ echo "   • Auto-recovery from crashes"
 echo "   • Watchdog monitoring"
 echo "   • Prometheus metrics"
 echo ""
-echo "   See systemd/README.md for details."
+echo "   See INSTALL.md, section 6."
 echo ""
 
 echo "Would you like to reboot now? (recommended)"

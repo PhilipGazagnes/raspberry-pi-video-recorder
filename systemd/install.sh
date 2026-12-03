@@ -98,7 +98,7 @@ echo "   $CURRENT_USER ALL=(ALL) NOPASSWD: /bin/systemctl status recorder.servic
 echo "   $CURRENT_USER ALL=(ALL) NOPASSWD: /sbin/reboot"
 echo "   ----------------------------------------"
 echo ""
-echo "2. Test auto-recovery (see systemd/TESTING.md)"
+echo "2. Test auto-recovery: ./systemd/test-checklist.sh (see INSTALL.md)"
 echo ""
 echo "Useful commands:"
 echo "  sudo systemctl status recorder.service"

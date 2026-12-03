@@ -7,7 +7,7 @@
 # Usage: ./systemd/test-checklist.sh
 
 echo "============================================================"
-echo "Auto-Recovery Testing Checklist (Task 1.5)"
+echo "Auto-Recovery Testing Checklist"
 echo "============================================================"
 echo ""
 echo "This script will guide you through testing all auto-recovery"
