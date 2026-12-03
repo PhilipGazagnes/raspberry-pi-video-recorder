@@ -90,7 +90,13 @@ LED_UPLOAD_BLINK_INTERVAL = 0.5  # Seconds (on/off each 0.5s = 1.0s cycle)
 # =============================================================================
 
 # Recording Durations (in seconds)
-DEFAULT_RECORDING_DURATION = 600  # (10 minute)
+# WHY the session maximum comes from .env: each site decides how long one
+#   session may last (default 3 h). Reaching it stops the recording like a
+#   button press. "or" also covers an empty value -> default.
+MAX_SESSION_DURATION = int(os.getenv("MAX_SESSION_DURATION") or "10800")
+# A session is cut into chunks of this length, each uploaded as soon as it
+#   is closed while the next one records.
+CHUNK_DURATION = 600  # 10 minutes
 
 # Network Connectivity Monitoring
 NETWORK_CHECK_INTERVAL = 30  # Check internet every 30 seconds (configurable)
@@ -159,7 +165,9 @@ MIN_VIDEO_SIZE_BYTES = 1 * 1024 * 1024  # 1 MB minimum
 VALIDATION_TIMEOUT_SECONDS = 10  # Timeout for video validation
 ENABLE_FFMPEG_VALIDATION = True  # Use FFmpeg for video validation
 
-# Cleanup Configuration
+# Cleanup Configuration (local files)
+# Uploaded videos are deleted from the Pi after UPLOADED_RETENTION_DAYS, or when
+#   there are more than MAX_UPLOADED_VIDEOS (20 = about one 3 h session).
 CLEANUP_INTERVAL_SECONDS = 3600  # 1 hour
 CLEANUP_BATCH_SIZE = 10  # Files per batch during cleanup
 AUTO_CLEANUP_ENABLED = True
@@ -221,6 +229,15 @@ DEFAULT_PRIVACY_STATUS = "unlisted"  # public, private, or unlisted
 
 # YouTube Category
 YOUTUBE_CATEGORY_ID = "17"  # 17 = Sports (change as needed)
+
+# YouTube Cleanup (videos in YOUTUBE_PLAYLIST_ID, including hand uploads)
+# A video older than YOUTUBE_CLEANUP_AFTER_DAYS with 0 likes is deleted from
+#   YouTube; a video with at least one like is kept.
+# Dry run: only log what would be deleted. Keep it on until a dry-run log
+#   on the real playlist looks right.
+YOUTUBE_CLEANUP_ENABLED = True
+YOUTUBE_CLEANUP_AFTER_DAYS = 7
+YOUTUBE_CLEANUP_DRY_RUN = True
 
 # Upload Settings
 UPLOAD_CHUNK_SIZE = 10 * 1024 * 1024  # 10 MB chunks

@@ -49,10 +49,10 @@ from typing import Optional
 from config.settings import (
     CLEANUP_INTERVAL_SECONDS,
     CONTROL_FILE,
-    DEFAULT_RECORDING_DURATION,
     DIR_RECORDING,
     HEARTBEAT_FILE,
     HEARTBEAT_INTERVAL,
+    MAX_SESSION_DURATION,
     MAX_UPLOAD_RETRIES,
     NETWORK_CHECK_INTERVAL,
     RESTART_COUNTER_FILE,
@@ -549,7 +549,7 @@ class RecorderService:
         # Start recording
         success = self.current_session.start(
             output_file=self.current_output_file,
-            duration=DEFAULT_RECORDING_DURATION,
+            duration=MAX_SESSION_DURATION,
         )
 
         if not success:

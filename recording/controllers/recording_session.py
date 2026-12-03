@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
-from config.settings import DEFAULT_RECORDING_DURATION
+from config.settings import MAX_SESSION_DURATION
 from recording.constants import RecordingState, format_duration
 from recording.controllers.camera_manager import CameraManager
 
@@ -28,7 +28,7 @@ class RecordingSession:
     Manages a single recording session.
 
     Features:
-    - Duration tracking (DEFAULT_RECORDING_DURATION by default)
+    - Duration tracking (MAX_SESSION_DURATION by default)
     - Callbacks for state changes
     - Auto-stop at duration limit
 
@@ -73,7 +73,7 @@ class RecordingSession:
         self.state = RecordingState.IDLE
         self._output_file: Optional[Path] = None
         self._start_time: Optional[float] = None
-        self._duration_limit: float = DEFAULT_RECORDING_DURATION
+        self._duration_limit: float = MAX_SESSION_DURATION
 
         # Completion tracking (so on_complete fires only once)
         self._completed = False
@@ -95,7 +95,7 @@ class RecordingSession:
     def start(
         self,
         output_file: Path,
-        duration: float = DEFAULT_RECORDING_DURATION,
+        duration: float = MAX_SESSION_DURATION,
     ) -> bool:
         """
         Start recording session.

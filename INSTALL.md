@@ -60,6 +60,9 @@ YOUTUBE_PLAYLIST_ID=                  # optional: playlist ID (PL...) to add vid
 VIDEO_WIDTH=1280
 VIDEO_HEIGHT=720
 VIDEO_FPS=30
+
+# Longest recording session in seconds (optional, default 10800 = 3 h)
+# MAX_SESSION_DURATION=10800
 ```
 
 If the camera does not offer the configured size, the driver silently picks another
