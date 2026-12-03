@@ -157,6 +157,12 @@ class RecordingSession:
             #   the limit. The camera limit is only a backstop (bounded file
             #   size if the service hangs). It must come later, or the camera
             #   would stop first and look like a crash.
+            # WHY take the start time BEFORE starting the camera: FFmpeg's
+            #   clock starts at launch, and start_recording() then waits for
+            #   the camera warm-up. Timed from after the warm-up, the session
+            #   would stop ~1 s past a chunk boundary, leaving a ~1 s extra
+            #   chunk (e.g. 4 videos for a 30-min session instead of 3).
+            started_at = time.time()
             success = self.camera.start_recording(
                 output_dir,
                 duration=duration + CAMERA_LIMIT_MARGIN_SECONDS,
@@ -169,7 +175,7 @@ class RecordingSession:
                 return False
 
             # Record start time
-            self._start_time = time.time()
+            self._start_time = started_at
 
             # Update state
             self.state = RecordingState.RECORDING
