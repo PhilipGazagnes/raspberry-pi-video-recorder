@@ -53,7 +53,7 @@ Edit `.env` (copied from `.env.example`):
 ```bash
 YOUTUBE_CLIENT_SECRET_PATH=credentials/client_secret.json
 YOUTUBE_TOKEN_PATH=credentials/token.json
-YOUTUBE_PLAYLIST_ID=PLxxxxxxxx        # optional: playlist to add videos to
+YOUTUBE_PLAYLIST_ID=                  # optional: playlist ID (PL...) to add videos to
 
 # Camera: must be a mode the camera really offers, check with
 #   v4l2-ctl -d /dev/video0 --list-formats-ext
@@ -201,6 +201,10 @@ git pull
 sudo systemctl restart recorder recorder-watchdog recorder-metrics
 ```
 
+If the update changed files in `systemd/`, run `./systemd/install.sh` again:
+the units are copied to `/etc/systemd/system` at install time, so a pull alone
+does not apply them.
+
 Recordings, `.env`, `credentials/` and the database (`temp_videos/`) are not tracked
 by git, so a pull never touches them.
 
@@ -223,8 +227,17 @@ by git, so a pull never touches them.
 ```bash
 sudo systemctl disable --now recorder recorder-watchdog recorder-metrics
 sudo rm -f /etc/systemd/system/recorder*.service /etc/sudoers.d/recorder-watchdog
+
+# If Grafana monitoring was installed (the agent config holds the token)
+sudo systemctl disable --now grafana-agent node-exporter
+sudo rm -f /etc/systemd/system/grafana-agent.service \
+    /etc/systemd/system/node-exporter.service \
+    /usr/local/bin/grafana-agent /usr/local/bin/node_exporter
+sudo rm -rf /etc/grafana-agent /var/lib/grafana-agent
+
 sudo systemctl daemon-reload
 ```
 
-`./UNINSTALL.sh` also removes the venv, the GPIO packages and the generated files,
-to test the setup from scratch.
+`./UNINSTALL.sh` resets a Pi to test the setup from scratch: it removes the venv
+and the GPIO packages, and **deletes `temp_videos/` (every recording, including
+videos not uploaded yet, and the database)**. Upload or copy what you need first.

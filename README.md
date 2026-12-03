@@ -27,7 +27,8 @@ BOOTING → READY → RECORDING → PROCESSING → READY
 Short and long presses do the same thing.
 
 In the background:
-- **Uploads**: one at a time, oldest first, even during a new recording. A failed
+- **Uploads**: one at a time, even during a new recording; a backlog is uploaded
+  newest first. A failed
   upload is retried after 5 minutes when the system is idle (2 attempts). The blue
   LED blinks while uploading.
 - **Network**: checked every 30 s; the white LED is on when the internet is up.
