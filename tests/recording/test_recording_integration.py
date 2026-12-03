@@ -421,8 +421,9 @@ class TestChunks:
         session.on_chunk_complete = lambda chunk: events.append(chunk.name)
         session.on_complete = lambda: events.append("complete")
 
-        session.start(temp_output_dir / "session", duration=0.5)
-        time.sleep(1.0)
+        # 1.0 s limit: stops at 0.5 s (STOP_EARLY_SECONDS before it)
+        session.start(temp_output_dir / "session", duration=1.0)
+        time.sleep(1.5)
         session.cleanup()
 
         assert events[-1] == "complete"
