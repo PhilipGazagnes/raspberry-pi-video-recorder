@@ -4,6 +4,8 @@ Settings tests: a value from .env must never crash the service at start.
 
 import pytest
 
+# _env_bool is private on purpose (settings are read as constants); it is
+# tested directly because a parsing bug would only show on a Pi at start.
 from config.settings import _env_bool
 
 
@@ -13,6 +15,8 @@ from config.settings import _env_bool
         ("true", True),
         ("Yes", True),
         ("1", True),
+        ("on", True),
+        ("Off", False),
         ("false", False),
         ("NO", False),
         ("0", False),

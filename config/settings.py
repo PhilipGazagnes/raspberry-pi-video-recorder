@@ -44,15 +44,15 @@ def _env_int(name: str, default: int) -> int:
 def _env_bool(name: str, default: bool) -> bool:
     """Read true/false from the environment, or use the default.
 
-    Accepts true/false, yes/no, 1/0 (any case). Anything else is logged
-    and replaced by the default, for the same reason as _env_int.
+    Accepts true/false, yes/no, on/off, y/n, 1/0 (any case). Anything else
+    is logged and replaced by the default, for the same reason as _env_int.
     """
-    raw = (os.getenv(name) or "").strip().lower()
+    raw = (os.getenv(name) or "").strip()
     if not raw:
         return default
-    if raw in ("true", "yes", "1"):
+    if raw.lower() in ("true", "yes", "on", "y", "1"):
         return True
-    if raw in ("false", "no", "0"):
+    if raw.lower() in ("false", "no", "off", "n", "0"):
         return False
     logging.getLogger(__name__).warning(
         f"Invalid {name}={raw!r} in .env, using default {default}",
