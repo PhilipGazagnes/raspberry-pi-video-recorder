@@ -53,6 +53,16 @@ if [ ${#MISSING_VARS[@]} -gt 0 ]; then
     exit 1
 fi
 
+# WHY check the URL endings: Grafana Cloud shows the Loki URL without its
+# push path. Without it every log push fails with HTTP 405.
+# Rebuild each URL from its host, so any copied form works: base URL,
+# query URL (.../api/prom), full push URL, with or without a final "/".
+# ${URL%%/api/*} keeps only "https://host" (removes the longest match).
+PROMETHEUS_URL="${PROMETHEUS_URL%/}"
+PROMETHEUS_URL="${PROMETHEUS_URL%%/api/*}/api/prom/push"
+LOKI_URL="${LOKI_URL%/}"
+LOKI_URL="${LOKI_URL%%/loki/*}/loki/api/v1/push"
+
 echo "✅ Credentials validated"
 echo ""
 
@@ -84,31 +94,43 @@ VERSION="v0.40.2"
 FILENAME="grafana-agent-linux-${AGENT_ARCH}.zip"
 DOWNLOAD_URL="https://github.com/grafana/agent/releases/download/${VERSION}/${FILENAME}"
 
-echo "Step 1: Downloading Grafana Agent ${VERSION}..."
-cd /tmp
-wget -q --show-progress "$DOWNLOAD_URL" || {
-    echo "❌ Download failed"
-    exit 1
-}
-echo "✅ Downloaded"
-echo ""
+# WHY skip the download when installed: re-running the script (to apply
+# new credentials or labels) should not depend on GitHub being reachable.
+# A stuck download once blocked a simple config update.
+if /usr/local/bin/grafana-agent --version 2>/dev/null | grep -q "${VERSION}"; then
+    echo "Steps 1-4: Grafana Agent ${VERSION} already installed, skipping download"
+    echo ""
+else
+    echo "Step 1: Downloading Grafana Agent ${VERSION}..."
+    cd /tmp
+    rm -f "$FILENAME"
+    # --timeout: give up instead of hanging forever on a stalled connection
+    wget -q --timeout=60 --tries=3 "$DOWNLOAD_URL" || {
+        echo "❌ Download failed"
+        exit 1
+    }
+    echo "✅ Downloaded"
+    echo ""
 
-echo "Step 2: Extracting..."
-unzip -q "$FILENAME"
-echo "✅ Extracted"
-echo ""
+    echo "Step 2: Extracting..."
+    unzip -q -o "$FILENAME"
+    echo "✅ Extracted"
+    echo ""
 
-echo "Step 3: Installing to /usr/local/bin..."
-sudo cp grafana-agent-linux-${AGENT_ARCH} /usr/local/bin/grafana-agent
-sudo chmod +x /usr/local/bin/grafana-agent
-echo "✅ Installed"
-echo ""
+    echo "Step 3: Installing to /usr/local/bin..."
+    # "install" replaces the file instead of writing into it, so it works
+    # while the old agent is running ("cp" fails with "Text file busy")
+    sudo install -m 755 grafana-agent-linux-${AGENT_ARCH} /usr/local/bin/grafana-agent
+    echo "✅ Installed"
+    echo ""
 
-echo "Step 4: Cleaning up..."
-rm grafana-agent-linux-${AGENT_ARCH}
-rm "$FILENAME"
-echo "✅ Cleaned up"
-echo ""
+    echo "Step 4: Cleaning up..."
+    rm grafana-agent-linux-${AGENT_ARCH}
+    rm "$FILENAME"
+    echo "✅ Cleaned up"
+    echo ""
+    cd - > /dev/null
+fi
 
 echo "Step 5: Creating configuration directory..."
 sudo mkdir -p /etc/grafana-agent
@@ -125,6 +147,11 @@ echo ""
 echo "Step 7: Generating configuration..."
 
 # Create Grafana Agent config with credentials
+# WHY create it empty as 600 first: the config holds the Grafana Cloud
+# token. "tee" would create it readable by every user; it keeps the
+# permissions of an existing file, so the token is never exposed.
+sudo install -m 600 -o "$CURRENT_USER" -g "$CURRENT_USER" /dev/null \
+    /etc/grafana-agent/config.yaml
 sudo tee /etc/grafana-agent/config.yaml > /dev/null <<EOF
 server:
   log_level: info
@@ -229,7 +256,9 @@ echo ""
 echo "Step 9: Enabling and starting service..."
 sudo systemctl daemon-reload
 sudo systemctl enable grafana-agent.service
-sudo systemctl start grafana-agent.service
+# restart (not start): on a re-run the agent is already running, and
+# "start" would leave it on the old config
+sudo systemctl restart grafana-agent.service
 echo "✅ Service started"
 echo ""
 

@@ -84,6 +84,12 @@ nano credentials/grafana/cloud-credentials.txt
 
 **Paste this template and fill in your values:**
 
+Note: Grafana Cloud often shows the URLs without their push path. Keep the
+`/api/prom/push` and `/loki/api/v1/push` endings shown below (the install script
+adds them if they are missing). Use one access-policy token per Pi
+(scopes `metrics:write` + `logs:write`) and a unique `INSTANCE_LABEL`: it is the
+device name in the dashboard's "Device" dropdown.
+
 ```
 # Grafana Cloud Credentials
 # KEEP THIS FILE SECURE - DO NOT COMMIT TO GIT
