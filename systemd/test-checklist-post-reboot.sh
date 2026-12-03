@@ -128,7 +128,7 @@ if [ "$ALL_PASSED" = true ]; then
     echo ""
     echo "Next steps:"
     echo "  - Phase 2: Visual Monitoring (Grafana Cloud)"
-    echo "  - See PEACE_OF_MIND.md for details"
+    echo "  - See systemd/GRAFANA-CLOUD-SETUP.md"
 else
     echo "❌ TEST 3 FAILED: Some services did not auto-start"
     echo "============================================================"
