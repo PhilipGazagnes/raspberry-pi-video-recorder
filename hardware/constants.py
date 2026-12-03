@@ -187,20 +187,15 @@ class LEDPattern(Enum):
     # Red solid for errors
     ERROR = "error"
 
-    # Green-Orange-Red sequence during warning (special animation pattern)
-    WARNING = "warning"
-
 
 # Map each pattern to its LED states
 # Format: (green_on, orange_on, red_on, should_blink, blink_color)
-# Special: WARNING pattern uses "sequence" as blink_color to trigger animation
 LED_PATTERN_CONFIG = {
     LEDPattern.OFF: (False, False, False, False, None),
     LEDPattern.READY: (True, False, False, False, None),
     LEDPattern.RECORDING: (False, False, False, True, LEDColor.GREEN),
     LEDPattern.PROCESSING: (False, True, False, False, None),
     LEDPattern.ERROR: (False, False, True, False, None),
-    LEDPattern.WARNING: (False, False, False, True, "sequence"),  # Special animation
 }
 
 

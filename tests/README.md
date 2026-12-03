@@ -88,7 +88,7 @@ tests/
 ### Recording Module (25 tests)
 - **MockCapture**: Video capture simulation
 - **CameraManager**: Camera control, health checks
-- **RecordingSession**: Session management, duration extensions, warnings
+- **RecordingSession**: Session management, duration tracking, auto-stop
 - **Factory**: Capture implementation creation
 
 ## Design Philosophy

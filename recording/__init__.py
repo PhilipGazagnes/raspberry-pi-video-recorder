@@ -23,7 +23,7 @@ Usage:
     session = RecordingSession(camera)
 
     # Start recording with callbacks
-    session.on_warning = lambda: print("1 min left!")
+    session.on_complete = lambda: print("Recording complete")
     session.start(output_file="video.mp4", duration=600)
 """
 

@@ -7,7 +7,6 @@ Send commands to the recorder service remotely (via SSH or locally).
 Usage:
     python scripts/remote_control.py start      # Start recording
     python scripts/remote_control.py stop       # Stop recording
-    python scripts/remote_control.py extend     # Extend recording by 5 min
     python scripts/remote_control.py status     # Show status
 
 Or directly from SSH:
@@ -38,13 +37,13 @@ def send_command(command: str) -> bool:
     Send a command to the recorder service.
 
     Args:
-        command: Command to send (START, STOP, EXTEND, STATUS)
+        command: Command to send (START, STOP, STATUS)
 
     Returns:
         True if command was sent successfully, False otherwise
     """
     command = command.upper()
-    valid_commands = ["START", "STOP", "EXTEND", "STATUS"]
+    valid_commands = ["START", "STOP", "STATUS"]
 
     if command not in valid_commands:
         print(f"❌ Invalid command: {command}")
@@ -72,14 +71,13 @@ def main():
 Examples:
   %(prog)s start      # Start recording
   %(prog)s stop       # Stop recording
-  %(prog)s extend     # Extend recording by 5 minutes
   %(prog)s status     # Show current status in service logs
         """,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "command",
-        choices=["start", "stop", "extend", "status"],
+        choices=["start", "stop", "status"],
         help="Command to send to recorder service",
     )
 

@@ -252,8 +252,8 @@ class ButtonController:
             # Context: We want immediate feedback when threshold is reached,
             #   without waiting for button release. Timer runs in separate
             #   thread and fires automatically after long_press_duration.
-            #   This gives instant user feedback (e.g., LED change, extend
-            #   recording) while they're still holding the button.
+            #   This gives instant user feedback (e.g., an LED change)
+            #   while they're still holding the button.
             self._long_press_timer = threading.Timer(
                 self.long_press_duration,
                 self._trigger_long_press,
@@ -343,9 +343,9 @@ class ButtonController:
         Example:
             def on_press(press_type):
                 if press_type == ButtonPress.SHORT:
-                    start_recording()  # Triggers on release
+                    do_quick_action()  # Triggers on release
                 elif press_type == ButtonPress.LONG:
-                    extend_recording()  # Triggers at 2s (immediate)
+                    do_hold_action()  # Triggers at threshold (immediate)
 
             button.register_callback(on_press)
 
