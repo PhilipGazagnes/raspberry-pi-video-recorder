@@ -8,7 +8,7 @@ Handles video uploads with resumable upload protocol.
 import logging
 import os
 import time
-from typing import List, Optional
+from typing import Any, List, Optional
 
 try:
     from googleapiclient.discovery import build
@@ -77,7 +77,7 @@ class YouTubeUploader(UploaderInterface):
 
         self.oauth_manager = oauth_manager
         self.default_playlist_id = playlist_id
-        self.youtube_service = None
+        self.youtube_service: Any = None  # API client, built below
 
         # Initialize YouTube service
         self._initialize_service()
