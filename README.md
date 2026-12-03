@@ -107,6 +107,8 @@ python scripts/remote_control.py start   # same thing
     offers (`v4l2-ctl -d /dev/video0 --list-formats-ext`), otherwise the driver
     silently picks another one. Default 1920x1080 at 30 fps.
   - `MAX_SESSION_DURATION`: longest session in seconds, default 10800 (3 h).
+  - `YOUTUBE_CLEANUP_DRY_RUN`: `true` (default) only logs what the YouTube cleanup
+    would delete; `false` deletes.
 
 Main settings:
 
@@ -120,7 +122,7 @@ Main settings:
 | `MIN_FREE_SPACE_BYTES` | 5 GB | Below this, recording is refused (red LED) |
 | `DEFAULT_PRIVACY_STATUS` | `unlisted` | Privacy of uploaded videos |
 | `DEFAULT_VIDEO_TAGS`, `YOUTUBE_CATEGORY_ID` | | YouTube metadata |
-| `YOUTUBE_CLEANUP_ENABLED` / `_AFTER_DAYS` / `_DRY_RUN` | on / 7 / on | Once a day, delete playlist videos with 0 likes after N days (dry run only logs) |
+| `YOUTUBE_CLEANUP_ENABLED` / `_AFTER_DAYS` / `_DRY_RUN` (`.env`) | on / 7 / on | Once a day, delete playlist videos with 0 likes after N days (dry run only logs) |
 
 Video titles are the session's start day and time plus the chunk's part, for
 example `Lundi 10/02/2026 - 19:46 - partie 2` (part label:
