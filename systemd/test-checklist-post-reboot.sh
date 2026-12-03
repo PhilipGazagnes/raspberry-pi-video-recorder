@@ -124,11 +124,7 @@ if [ "$ALL_PASSED" = true ]; then
     echo "  ✅ Watchdog restarts on freeze"
     echo "  ✅ Services auto-start on boot"
     echo ""
-    echo "Phase 1: Foundation (Auto-Recovery) - COMPLETE!"
-    echo ""
-    echo "Next steps:"
-    echo "  - Phase 2: Visual Monitoring (Grafana Cloud)"
-    echo "  - See systemd/GRAFANA-CLOUD-SETUP.md"
+    echo "Next step (optional): Grafana Cloud monitoring, see INSTALL.md section 7"
 else
     echo "❌ TEST 3 FAILED: Some services did not auto-start"
     echo "============================================================"

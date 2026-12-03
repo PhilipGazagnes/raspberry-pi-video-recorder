@@ -2,7 +2,7 @@
 # Grafana Agent Installation Script
 #
 # Installs Grafana Agent to ship metrics and logs to Grafana Cloud.
-# Requires Grafana Cloud credentials (see GRAFANA-CLOUD-SETUP.md).
+# Requires Grafana Cloud credentials (see INSTALL.md, section 7).
 #
 # Usage:
 #   ./systemd/install-grafana-agent.sh
@@ -20,7 +20,7 @@ if [ ! -f "$CREDS_FILE" ]; then
     echo "❌ Credentials file not found: $CREDS_FILE"
     echo ""
     echo "Please complete Grafana Cloud setup first:"
-    echo "  1. See systemd/GRAFANA-CLOUD-SETUP.md"
+    echo "  1. See INSTALL.md, section 7"
     echo "  2. Create credentials file with your Grafana Cloud details"
     echo ""
     exit 1
@@ -316,5 +316,5 @@ echo ""
 echo "Next steps:"
 echo "  1. Log into Grafana Cloud: https://grafana.com"
 echo "  2. Wait 1-2 minutes for first data to arrive"
-echo "  3. Import systemd/grafana-dashboard.json (see systemd/GRAFANA-CLOUD-SETUP.md)"
+echo "  3. Import systemd/grafana-dashboard.json (see INSTALL.md, section 7c)"
 echo ""

@@ -7,7 +7,7 @@ This is the central orchestrator that wires all controllers together.
 Architecture:
 - Simple state tracking (no over-engineering)
 - Direct controller coordination (no event bus abstraction)
-- Background upload queue (one at a time, oldest first)
+- Background upload queue (one at a time, newest first)
 - Background cleanup worker (automatic, hourly)
 - Silent operation (no audio feedback)
 
@@ -25,7 +25,7 @@ Button Logic (short and long presses do the same thing):
 
 Upload Queue:
 - Runs in background thread
-- Processes pending videos (oldest first)
+- Processes pending videos (newest first, as storage lists them)
 - One upload at a time
 - Can run during new recordings
 - Auto-retry on failure (wait 5min, retry when idle)
@@ -692,7 +692,7 @@ class RecorderService:
         Runs continuously:
         - Processes pending uploads from storage
         - Processes newly queued uploads
-        - One upload at a time (oldest first)
+        - One upload at a time (newest first)
         - Auto-retry on failure
         - Silent on success, logs failures
         """
