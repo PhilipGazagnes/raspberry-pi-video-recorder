@@ -55,15 +55,13 @@ fi
 
 # WHY check the URL endings: Grafana Cloud shows the Loki URL without its
 # push path. Without it every log push fails with HTTP 405.
-# Add the path if it is missing, so a copied base URL still works.
-case "$PROMETHEUS_URL" in
-    */api/prom/push) ;;
-    *) PROMETHEUS_URL="${PROMETHEUS_URL%/}/api/prom/push" ;;
-esac
-case "$LOKI_URL" in
-    */loki/api/v1/push) ;;
-    *) LOKI_URL="${LOKI_URL%/}/loki/api/v1/push" ;;
-esac
+# Rebuild each URL from its host, so any copied form works: base URL,
+# query URL (.../api/prom), full push URL, with or without a final "/".
+# ${URL%%/api/*} keeps only "https://host" (removes the longest match).
+PROMETHEUS_URL="${PROMETHEUS_URL%/}"
+PROMETHEUS_URL="${PROMETHEUS_URL%%/api/*}/api/prom/push"
+LOKI_URL="${LOKI_URL%/}"
+LOKI_URL="${LOKI_URL%%/loki/*}/loki/api/v1/push"
 
 echo "✅ Credentials validated"
 echo ""
@@ -120,8 +118,9 @@ else
     echo ""
 
     echo "Step 3: Installing to /usr/local/bin..."
-    sudo cp grafana-agent-linux-${AGENT_ARCH} /usr/local/bin/grafana-agent
-    sudo chmod +x /usr/local/bin/grafana-agent
+    # "install" replaces the file instead of writing into it, so it works
+    # while the old agent is running ("cp" fails with "Text file busy")
+    sudo install -m 755 grafana-agent-linux-${AGENT_ARCH} /usr/local/bin/grafana-agent
     echo "✅ Installed"
     echo ""
 
@@ -148,6 +147,11 @@ echo ""
 echo "Step 7: Generating configuration..."
 
 # Create Grafana Agent config with credentials
+# WHY create it empty as 600 first: the config holds the Grafana Cloud
+# token. "tee" would create it readable by every user; it keeps the
+# permissions of an existing file, so the token is never exposed.
+sudo install -m 600 -o "$CURRENT_USER" -g "$CURRENT_USER" /dev/null \
+    /etc/grafana-agent/config.yaml
 sudo tee /etc/grafana-agent/config.yaml > /dev/null <<EOF
 server:
   log_level: info
@@ -225,11 +229,6 @@ logs:
         #         __path__: /var/log/syslog
 EOF
 
-# WHY 600 and owned by the agent's user: the config holds the Grafana
-# Cloud token. "tee" creates it readable by every user on the Pi.
-sudo chown "$CURRENT_USER:$CURRENT_USER" /etc/grafana-agent/config.yaml
-sudo chmod 600 /etc/grafana-agent/config.yaml
-
 echo "✅ Configuration created"
 echo ""
 
@@ -257,7 +256,9 @@ echo ""
 echo "Step 9: Enabling and starting service..."
 sudo systemctl daemon-reload
 sudo systemctl enable grafana-agent.service
-sudo systemctl start grafana-agent.service
+# restart (not start): on a re-run the agent is already running, and
+# "start" would leave it on the old config
+sudo systemctl restart grafana-agent.service
 echo "✅ Service started"
 echo ""
 

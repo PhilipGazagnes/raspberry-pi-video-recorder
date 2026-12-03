@@ -143,9 +143,10 @@ NETWORK_CHECK_PORT = 53  # DNS port
 #   for a mode it lacks, the driver silently picks another one, so the
 #   recording size no longer matches the setting. Set them per machine.
 # Check a camera's modes: v4l2-ctl -d /dev/video0 --list-formats-ext
-VIDEO_WIDTH = int(os.getenv("VIDEO_WIDTH", "1920"))
-VIDEO_HEIGHT = int(os.getenv("VIDEO_HEIGHT", "1080"))
-VIDEO_FPS = int(os.getenv("VIDEO_FPS", "30"))
+# "or" also covers an empty value ("VIDEO_WIDTH=" in .env) -> default
+VIDEO_WIDTH = int(os.getenv("VIDEO_WIDTH") or "1920")
+VIDEO_HEIGHT = int(os.getenv("VIDEO_HEIGHT") or "1080")
+VIDEO_FPS = int(os.getenv("VIDEO_FPS") or "30")
 VIDEO_CODEC = "libx264"
 VIDEO_PRESET = "ultrafast"  # FFmpeg encoding preset
 VIDEO_CRF = 23  # Constant Rate Factor (quality)
