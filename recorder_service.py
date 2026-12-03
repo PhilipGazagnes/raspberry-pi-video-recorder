@@ -57,8 +57,6 @@ from config.settings import (
     NETWORK_CHECK_INTERVAL,
     RESTART_COUNTER_FILE,
     STORAGE_BASE_PATH,
-    YOUTUBE_CLEANUP_ENABLED,
-    YOUTUBE_CLEANUP_INTERVAL_SECONDS,
     YOUTUBE_PLAYLIST_ID,
 )
 from core.network import check_internet_connectivity
@@ -175,11 +173,6 @@ class RecorderService:
         # Cleanup worker
         self.cleanup_worker_thread: Optional[threading.Thread] = None
         self.last_cleanup_time = time.time()
-        # WHY not right at start: a service restarting in a loop would
-        #   spend API quota on every start. First run 10 minutes after start.
-        self.last_youtube_cleanup_time = (
-            time.time() - YOUTUBE_CLEANUP_INTERVAL_SECONDS + 600
-        )
 
         # Network monitoring worker
         self.network_monitor_thread: Optional[threading.Thread] = None
@@ -801,9 +794,6 @@ class RecorderService:
             try:
                 video = self._next_upload()
                 if video is None:
-                    # WHY the YouTube cleanup runs here: idle, this thread is
-                    #   the only one using the YouTube client (not thread-safe)
-                    self._run_youtube_cleanup_if_due()
                     time.sleep(1.0)  # Nothing to do yet
                     continue
                 self._process_upload(video)
@@ -979,25 +969,6 @@ class RecorderService:
                 time.sleep(60)
 
         self.logger.info("Cleanup worker thread stopped")
-
-    def _run_youtube_cleanup_if_due(self) -> None:
-        """
-        Once a day, delete old unliked videos from the YouTube playlist.
-
-        Called by the upload worker when it has nothing to upload. Needs
-        the internet; if the playlist cannot be read, tries again a minute
-        later.
-        """
-        if not YOUTUBE_CLEANUP_ENABLED or not self.internet_connected:
-            return
-        now = time.time()
-        if now - self.last_youtube_cleanup_time < YOUTUBE_CLEANUP_INTERVAL_SECONDS:
-            return
-        if self.uploader.cleanup_unliked_videos() is None:
-            # Retry in a minute: pretend the last run was a day minus 60 s ago
-            self.last_youtube_cleanup_time = now - YOUTUBE_CLEANUP_INTERVAL_SECONDS + 60
-        else:
-            self.last_youtube_cleanup_time = now
 
     # =========================================================================
     # NETWORK MONITORING

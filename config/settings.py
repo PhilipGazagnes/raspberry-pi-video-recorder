@@ -41,25 +41,6 @@ def _env_int(name: str, default: int) -> int:
     return value
 
 
-def _env_bool(name: str, default: bool) -> bool:
-    """Read true/false from the environment, or use the default.
-
-    Accepts true/false, yes/no, on/off, y/n, 1/0 (any case). Anything else
-    is logged and replaced by the default, for the same reason as _env_int.
-    """
-    raw = (os.getenv(name) or "").strip()
-    if not raw:
-        return default
-    if raw.lower() in ("true", "yes", "on", "y", "1"):
-        return True
-    if raw.lower() in ("false", "no", "off", "n", "0"):
-        return False
-    logging.getLogger(__name__).warning(
-        f"Invalid {name}={raw!r} in .env, using default {default}",
-    )
-    return default
-
-
 # =============================================================================
 # HARDWARE CONFIGURATION
 # =============================================================================
@@ -279,20 +260,6 @@ DEFAULT_PRIVACY_STATUS = "unlisted"  # public, private, or unlisted
 
 # YouTube Category
 YOUTUBE_CATEGORY_ID = "17"  # 17 = Sports (change as needed)
-
-# YouTube Cleanup (videos in YOUTUBE_PLAYLIST_ID, including hand uploads)
-# A video older than YOUTUBE_CLEANUP_AFTER_DAYS with 0 likes is deleted from
-#   YouTube; a video with at least one like is kept.
-# Dry run: only log what would be deleted. Keep it on until a dry-run log
-#   on the real playlist looks right. Per machine: YOUTUBE_CLEANUP_DRY_RUN
-#   in .env (default true).
-YOUTUBE_CLEANUP_ENABLED = True
-YOUTUBE_CLEANUP_AFTER_DAYS = 7
-YOUTUBE_CLEANUP_DRY_RUN = _env_bool("YOUTUBE_CLEANUP_DRY_RUN", True)
-YOUTUBE_CLEANUP_INTERVAL_SECONDS = 86400  # once a day
-# Each deletion costs 50 of the 10,000 daily API quota units that uploads
-#   also need: 20 deletions = 1,000 units. A backlog is spread over days.
-YOUTUBE_CLEANUP_MAX_DELETES = 20
 
 # Upload Settings
 UPLOAD_CHUNK_SIZE = 10 * 1024 * 1024  # 10 MB chunks

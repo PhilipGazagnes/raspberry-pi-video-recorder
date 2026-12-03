@@ -6,7 +6,6 @@ Video upload system for YouTube with OAuth authentication.
 Public API:
     - UploadController: High-level upload coordinator
     - UploadResult: Upload operation result
-    - RemoteVideo: A video already on the platform (playlist cleanup)
     - UploadStatus: Status codes
     - create_uploader: Factory function
 
@@ -23,15 +22,10 @@ Usage:
 from upload.constants import UploadStatus
 from upload.controllers.upload_controller import UploadController
 from upload.factory import create_uploader
-from upload.interfaces.uploader_interface import (
-    RemoteVideo,
-    UploaderError,
-    UploadResult,
-)
+from upload.interfaces.uploader_interface import UploaderError, UploadResult
 
 # Public API
 __all__ = [
-    "RemoteVideo",
     "UploadController",
     "UploadResult",
     "UploadStatus",
