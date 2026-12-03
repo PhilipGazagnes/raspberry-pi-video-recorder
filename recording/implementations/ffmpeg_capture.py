@@ -2,7 +2,7 @@
 FFmpeg Video Capture Implementation
 
 Real video capture using FFmpeg subprocess.
-Captures video from USB webcam and encodes to file.
+Captures video from USB webcam and encodes it into consecutive chunk files.
 
 This wraps FFmpeg to match our VideoCaptureInterface.
 """
@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import Optional, Union
+from typing import IO, List, Optional, Union
 
 from config.settings import (
     CAMERA_WARMUP_TIME,
@@ -21,7 +21,12 @@ from config.settings import (
     VIDEO_HEIGHT,
     VIDEO_WIDTH,
 )
-from recording.constants import get_ffmpeg_command, validate_camera_device
+from recording.constants import (
+    CHUNK_LIST_NAME,
+    FFMPEG_LOG_NAME,
+    get_ffmpeg_command,
+    validate_camera_device,
+)
 from recording.interfaces.video_capture_interface import (
     CameraBusyError,
     CameraNotFoundError,
@@ -36,11 +41,11 @@ class FFmpegCapture(VideoCaptureInterface):
     Video capture using FFmpeg.
 
     Uses subprocess to run FFmpeg, capturing video from USB webcam
-    to a file. Non-blocking - FFmpeg runs in background process.
+    into chunk files. Non-blocking - FFmpeg runs in background process.
 
     Usage:
         capture = FFmpegCapture(camera_device="/dev/video0")
-        capture.start_capture(Path("video.mp4"), duration=600)
+        capture.start_capture(Path("recording/session_1"), duration=10800)
         # ... recording happens in background ...
         capture.stop_capture()
         capture.cleanup()
@@ -65,14 +70,14 @@ class FFmpegCapture(VideoCaptureInterface):
         Usage:
             # Using context manager (recommended)
             with FFmpegCapture() as capture:
-                capture.start_capture(Path("video.mp4"))
+                capture.start_capture(Path("recording/session_1"))
                 # ... recording happens ...
             # Cleanup guaranteed even if exception occurs
 
             # Using explicit cleanup (legacy)
             capture = FFmpegCapture()
             try:
-                capture.start_capture(Path("video.mp4"))
+                capture.start_capture(Path("recording/session_1"))
             finally:
                 capture.cleanup()
         """
@@ -86,7 +91,8 @@ class FFmpegCapture(VideoCaptureInterface):
 
         # State tracking
         self._process: Optional[subprocess.Popen] = None
-        self._output_file: Optional[Path] = None
+        self._output_dir: Optional[Path] = None
+        self._log_file: Optional[IO[bytes]] = None
         self._start_time: Optional[float] = None
         self._target_duration: Optional[float] = None
         self._cleaned_up = False
@@ -98,11 +104,11 @@ class FFmpegCapture(VideoCaptureInterface):
 
     def start_capture(
         self,
-        output_file: Path,
+        output_dir: Path,
         duration: Optional[float] = None,
     ) -> bool:
         """
-        Start capturing video with FFmpeg.
+        Start capturing chunks with FFmpeg.
 
         Launches FFmpeg subprocess in background.
         Returns immediately - capture happens asynchronously.
@@ -118,70 +124,42 @@ class FFmpegCapture(VideoCaptureInterface):
                 f"Camera device not found: {self.camera_device}",
             )
 
-        # Ensure output directory exists
-        output_file.parent.mkdir(parents=True, exist_ok=True)
-
-        # Build FFmpeg command
+        output_dir.mkdir(parents=True, exist_ok=True)
         command = get_ffmpeg_command(
             input_device=self.camera_device,
-            output_file=str(output_file),
+            output_pattern=str(output_dir / f"{output_dir.name}_part%03d.mp4"),
+            chunk_list=str(output_dir / CHUNK_LIST_NAME),
+            max_duration=duration,
             width=self.width,
             height=self.height,
             fps=self.fps,
         )
 
-        # Add duration limit if specified
-        if duration:
-            # Insert -t (duration) option before output file
-            command.insert(-1, "-t")
-            command.insert(-1, str(duration))
-
-        self.logger.info(f"Starting FFmpeg capture to: {output_file}")
+        self.logger.info(f"Starting FFmpeg capture to: {output_dir}")
         self.logger.debug(f"FFmpeg command: {' '.join(command)}")
 
         try:
-            # WHY these subprocess.Popen settings: Proper process isolation and
-            #   resource management
-            # Context: Running external processes requires careful handling of
-            #   input/output streams to prevent deadlocks and resource leaks
-            # Tradeoff: Memory vs simplicity - PIPE captures output (uses
-            #   memory), DEVNULL discards input
-            # Risk: Improper configuration can cause:
-            #   1) Deadlocks: If process fills output buffer and we don't read
-            #      it, process blocks forever
-            #   2) Zombie processes: Process doesn't terminate properly if
-            #      streams not handled
-            #   3) Resource leaks: Open file descriptors accumulate if not
-            #      closed
-            # Our configuration:
-            #   - stdout=PIPE: Capture FFmpeg's normal output (needed for
-            #     later .communicate() call)
-            #   - stderr=PIPE: Capture FFmpeg's error messages (for debugging
-            #     when things fail)
-            #   - stdin=DEVNULL: Close stdin, tells FFmpeg no keyboard input
-            #     coming (prevents hangs). DEVNULL = /dev/null on Unix, NUL on
-            #     Windows - discards all input
-            # Note: We call .communicate(timeout=5.0) in stop_capture() to
-            #   read buffered output. This prevents the deadlock that would
-            #   occur if buffers fill up
-            # Alternative: Use stdout/stderr=None to inherit parent's streams,
-            #   but then we can't capture error messages for debugging
+            # WHY FFmpeg's messages go to a log file, not a pipe:
+            # Context: a pipe holds ~64 KB. Nobody reads it while recording,
+            #   so over a 3 h session FFmpeg could fill it and then block,
+            #   freezing the recording. A file never fills up, and its tail
+            #   explains a failure.
+            # stdin=DEVNULL: FFmpeg gets no keyboard input (prevents hangs).
+            self._log_file = (output_dir / FFMPEG_LOG_NAME).open("wb")
             self._process = subprocess.Popen(
                 command,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                stdin=subprocess.DEVNULL,  # Don't wait for stdin
+                stdout=subprocess.DEVNULL,
+                stderr=self._log_file,
+                stdin=subprocess.DEVNULL,
             )
+            self._output_dir = output_dir
 
             # Give FFmpeg time to initialize
             time.sleep(CAMERA_WARMUP_TIME)
 
             # Check if process is still running (didn't crash immediately)
             if self._process.poll() is not None:
-                # Process exited already - something went wrong
-                stdout, stderr = self._process.communicate()
-                error_msg = stderr.decode("utf-8", errors="ignore")
-
+                error_msg = self._read_log_tail()
                 if "Device or resource busy" in error_msg:
                     raise CameraBusyError(
                         f"Camera is busy: {self.camera_device}",
@@ -191,7 +169,6 @@ class FFmpegCapture(VideoCaptureInterface):
                 )
 
             # Success - track state
-            self._output_file = output_file
             self._start_time = time.time()
             self._target_duration = duration
 
@@ -202,6 +179,7 @@ class FFmpegCapture(VideoCaptureInterface):
             return True
 
         except FileNotFoundError:
+            self._cleanup_failed_capture()
             raise CaptureError(
                 "FFmpeg not found. Install with: sudo apt-get install ffmpeg",
             )
@@ -214,11 +192,14 @@ class FFmpegCapture(VideoCaptureInterface):
         """
         Stop FFmpeg capture gracefully.
 
-        Sends SIGTERM to FFmpeg, waits for it to finalize the file.
-        This may block briefly (1-2 seconds) while FFmpeg closes the file.
+        Sends SIGTERM to FFmpeg and waits for it to close the last chunk
+        and list it. This may block briefly (1-2 seconds).
         """
         if not self.is_capturing():
+            # FFmpeg may have exited on its own: release what it left
             self.logger.warning("Not capturing, nothing to stop")
+            self._close_log_file()
+            self._process = None
             return False
 
         # At this point, self._process is guaranteed to be non-None by is_capturing()
@@ -227,79 +208,33 @@ class FFmpegCapture(VideoCaptureInterface):
         self.logger.info("Stopping capture...")
 
         try:
-            # WHY graceful shutdown sequence: Ensures video file is properly
-            #   finalized and playable
-            # Context: FFmpeg needs time to write file headers, flush buffers,
-            #   and close file cleanly. Abrupt termination (SIGKILL) produces
-            #   corrupted/unplayable video files
-            # Tradeoff: Speed vs reliability - graceful shutdown takes 1-3
-            #   seconds, but ensures valid files
-
-            # STEP 1: Send SIGTERM (not SIGKILL or SIGINT)
-            # WHY SIGTERM: It's the "please stop" signal that allows process
-            #   to cleanup
-            #   - SIGTERM (15): Polite request to terminate, process can catch
-            #     and cleanup
-            #   - SIGKILL (9): Immediate termination, process cannot catch, no
-            #     cleanup, CORRUPTS FILES
-            #   - SIGINT (2): Keyboard interrupt (Ctrl+C), FFmpeg handles it
-            #     similarly to SIGTERM
-            #   FFmpeg specifically handles SIGTERM by flushing video buffers,
-            #   writing MP4 trailer, and closing file descriptors properly
-            # Risk: If we used .kill() instead of .terminate(), videos would
-            #   be corrupted
+            # WHY SIGTERM (terminate), never SIGKILL (kill)?
+            # Context: FFmpeg catches SIGTERM, flushes its buffers, closes
+            #   the current chunk and appends it to the chunk list. SIGKILL
+            #   cannot be caught: the last chunk would be cut and unlisted.
             self._process.terminate()
 
-            # STEP 2: Wait with 5.0 second timeout
-            # WHY 5.0 seconds: Empirically determined time for FFmpeg to
-            #   finalize files
-            #   - Typical shutdown time: 0.5-2 seconds for flushing buffers
-            #     and writing headers
-            #   - 5 seconds provides margin for slow SD cards on Raspberry Pi
-            #   - Too short (< 2s): Risk timeout on slower storage, forcing
-            #     SIGKILL
-            #   - Too long (> 10s): User waits unnecessarily if FFmpeg is
-            #     actually hung
-            # Context: .communicate() does two things:
-            #   1) Reads remaining stdout/stderr to prevent buffer deadlock
-            #   2) Waits for process to exit
-            # Alternative: Could use .wait() but then we lose the buffered
-            #   output
+            # WHY a 5 s timeout: closing takes 0.5-2 s, slow SD cards more.
+            #   If FFmpeg is really stuck, kill it rather than hang the app
+            #   (the last chunk is then lost, the earlier ones are safe).
             try:
-                stdout, stderr = self._process.communicate(timeout=5.0)
-
-                # Check exit code
-                if self._process.returncode != 0:
-                    error_msg = stderr.decode("utf-8", errors="ignore")
-                    self.logger.warning(
-                        f"FFmpeg exited with code {self._process.returncode}: "
-                        f"{error_msg}",
-                    )
-                else:
-                    self.logger.info("Capture stopped successfully")
-
+                returncode = self._process.wait(timeout=5.0)
             except subprocess.TimeoutExpired:
-                # STEP 3: Force kill if graceful shutdown failed
-                # WHY force kill: FFmpeg might be stuck (hardware issue, kernel
-                #   bug, etc.)
-                # Risk: This WILL corrupt the current video file, but prevents
-                #   system from hanging
-                # Trade-off: Lose current video vs block entire application
-                # This is a last resort - should rarely happen with healthy
-                #   hardware
                 self.logger.warning("FFmpeg didn't stop gracefully, force killing")
                 self._process.kill()
-                self._process.wait()
+                returncode = self._process.wait()
 
-            # Verify file was created
-            if self._output_file and self._output_file.exists():
-                file_size_mb = self._output_file.stat().st_size / (1024 * 1024)
-                self.logger.info(
-                    f"Recording saved: {self._output_file} ({file_size_mb:.1f} MB)",
-                )
+            # WHY 255 is normal here: FFmpeg exits with 255 when it stops on
+            #   a signal, which is exactly what we asked for.
+            if returncode in (0, 255):
+                self.logger.info("Capture stopped successfully")
             else:
-                self.logger.error("Output file was not created!")
+                self.logger.warning(
+                    f"FFmpeg exited with code {returncode}: {self._read_log_tail()}",
+                )
 
+            chunks = self.get_completed_chunks()
+            self.logger.info(f"Capture produced {len(chunks)} chunk(s)")
             return True
 
         except Exception as e:
@@ -307,9 +242,9 @@ class FFmpegCapture(VideoCaptureInterface):
             return False
 
         finally:
-            # Reset state
+            # Reset state (keep _output_dir: the chunk list stays readable)
+            self._close_log_file()
             self._process = None
-            self._output_file = None
             self._start_time = None
             self._target_duration = None
 
@@ -332,11 +267,28 @@ class FFmpegCapture(VideoCaptureInterface):
 
         return time.time() - self._start_time
 
+    def get_completed_chunks(self) -> List[Path]:
+        """
+        Read the chunk list FFmpeg appends to when it closes a chunk.
+
+        Each CSV line is "file,start,end"; only closed chunks are listed.
+        """
+        if self._output_dir is None:
+            return []
+        chunk_list = self._output_dir / CHUNK_LIST_NAME
+        if not chunk_list.exists():
+            return []
+        # WHY drop the text after the last newline: FFmpeg may be writing a
+        #   line right now. Only a line that ends in a newline is complete
+        #   (a half-written one would give a cut-off file name).
+        lines = chunk_list.read_text().split("\n")[:-1]
+        return [self._output_dir / line.split(",")[0] for line in lines if line]
+
     def get_output_file(self) -> Optional[Path]:
         """
-        Get current output file path.
+        Get the current session folder (where chunks are written).
         """
-        return self._output_file
+        return self._output_dir
 
     def check_health(self) -> dict:
         """
@@ -364,17 +316,13 @@ class FFmpegCapture(VideoCaptureInterface):
         if self._process.poll() is not None:
             # Process exited unexpectedly
             health["is_healthy"] = False
-            try:
-                stdout, stderr = self._process.communicate(timeout=1.0)
-                error_msg = stderr.decode("utf-8", errors="ignore")
-                health["error_message"] = f"FFmpeg crashed: {error_msg}"
-            except:
-                health["error_message"] = "FFmpeg crashed (unknown error)"
+            health["error_message"] = f"FFmpeg crashed: {self._read_log_tail()}"
             return health
 
-        # Check file size (indicates frames are being written)
-        if self._output_file and self._output_file.exists():
-            file_size_bytes = self._output_file.stat().st_size
+        # Check the chunk being written grows (frames are arriving)
+        chunks = sorted(self._output_dir.glob("*.mp4")) if self._output_dir else []
+        if chunks:
+            file_size_bytes = chunks[-1].stat().st_size
             health["file_size_mb"] = file_size_bytes / (1024 * 1024)
 
             # If file size is 0 after warmup, something's wrong
@@ -430,9 +378,25 @@ class FFmpegCapture(VideoCaptureInterface):
                 pass
             self._process = None
 
-        self._output_file = None
+        self._close_log_file()
         self._start_time = None
         self._target_duration = None
+
+    def _close_log_file(self) -> None:
+        """Close FFmpeg's log file if open."""
+        if self._log_file is not None:
+            self._log_file.close()
+            self._log_file = None
+
+    def _read_log_tail(self, max_chars: int = 500) -> str:
+        """Last lines FFmpeg wrote to its log (explains a failure)."""
+        if self._output_dir is None:
+            return ""
+        log_path = self._output_dir / FFMPEG_LOG_NAME
+        if not log_path.exists():
+            return ""
+        text = log_path.read_text(encoding="utf-8", errors="ignore")
+        return text[-max_chars:].strip()
 
     def get_camera_info(self) -> dict:
         """
@@ -472,7 +436,7 @@ class FFmpegCapture(VideoCaptureInterface):
 
         Usage:
             with FFmpegCapture() as capture:
-                capture.start_capture(Path("video.mp4"))
+                capture.start_capture(Path("recording/session_1"))
         """
         return self
 

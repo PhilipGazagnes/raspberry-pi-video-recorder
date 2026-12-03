@@ -1,7 +1,8 @@
 """
 Recording Session
 
-Manages a single recording session with duration tracking and auto-stop.
+Manages a single recording session: duration tracking, auto-stop, and
+reporting each video chunk as soon as it is closed.
 Coordinates camera, timing, and callbacks for state changes.
 
 This is the high-level controller that your main service will use.
@@ -22,6 +23,9 @@ from config.settings import MAX_SESSION_DURATION
 from recording.constants import RecordingState, format_duration
 from recording.controllers.camera_manager import CameraManager
 
+# Camera backstop limit = session limit + this margin (see start())
+CAMERA_LIMIT_MARGIN_SECONDS = 30
+
 
 class RecordingSession:
     """
@@ -29,17 +33,18 @@ class RecordingSession:
 
     Features:
     - Duration tracking (MAX_SESSION_DURATION by default)
-    - Callbacks for state changes
+    - Callbacks for state changes, and one per closed chunk
     - Auto-stop at duration limit
 
     Usage:
         session = RecordingSession(camera_manager)
 
         # Register callbacks
+        session.on_chunk_complete = lambda chunk: print(f"Closed: {chunk}")
         session.on_complete = lambda: print("Recording complete")
 
         # Start recording
-        session.start(output_file, duration=600)
+        session.start(Path("recording/session_1"), duration=600)
 
         # Stop when done
         session.stop()
@@ -55,14 +60,14 @@ class RecordingSession:
         Example:
             # Using context manager (recommended)
             with RecordingSession(camera) as session:
-                session.start(Path("video.mp4"))
+                session.start(Path("recording/session_1"))
                 # ... recording happens ...
             # Cleanup guaranteed even if exception occurs
 
             # Using explicit cleanup (legacy)
             session = RecordingSession(camera)
             try:
-                session.start(Path("video.mp4"))
+                session.start(Path("recording/session_1"))
             finally:
                 session.cleanup()
         """
@@ -71,9 +76,20 @@ class RecordingSession:
 
         # Session state
         self.state = RecordingState.IDLE
-        self._output_file: Optional[Path] = None
+        self._output_dir: Optional[Path] = None
         self._start_time: Optional[float] = None
         self._duration_limit: float = MAX_SESSION_DURATION
+
+        # Chunk reporting: how many closed chunks were already reported.
+        # The lock stops the monitor thread and stop() from reporting the
+        # same chunk twice.
+        self._reported_chunks = 0
+        self._chunk_lock = threading.Lock()
+
+        # WHY a stop lock: stop() (button, main thread) and auto-stop (monitor
+        #   thread) can fire at the same instant. Whoever takes the lock and
+        #   still sees RECORDING does the stop; the other one backs off.
+        self._stop_lock = threading.Lock()
 
         # Completion tracking (so on_complete fires only once)
         self._completed = False
@@ -87,6 +103,9 @@ class RecordingSession:
         self.on_start: Optional[Callable[[], None]] = None
         self.on_complete: Optional[Callable[[], None]] = None
         self.on_error: Optional[Callable[[str], None]] = None
+        # Called once per closed chunk, in order (from the monitor thread,
+        # or from the thread that calls stop() for the last chunk)
+        self.on_chunk_complete: Optional[Callable[[Path], None]] = None
 
         self._cleaned_up = False
 
@@ -94,21 +113,21 @@ class RecordingSession:
 
     def start(
         self,
-        output_file: Path,
+        output_dir: Path,
         duration: float = MAX_SESSION_DURATION,
     ) -> bool:
         """
         Start recording session.
 
         Args:
-            output_file: Path where video will be saved
+            output_dir: Session folder where chunks will be written
             duration: Recording duration in seconds (auto-stop after it)
 
         Returns:
             True if started successfully, False otherwise
 
         Example:
-            session.start(Path("/recordings/video.mp4"), duration=600)
+            session.start(Path("/recordings/session_1"), duration=600)
         """
         # Check if already recording
         if self.state != RecordingState.IDLE:
@@ -121,22 +140,27 @@ class RecordingSession:
             return False
 
         self.logger.info(
-            f"Starting recording session: {output_file.name} "
+            f"Starting recording session: {output_dir.name} "
             f"({format_duration(duration)})",
         )
 
         # Update state
         self.state = RecordingState.STARTING
-        self._output_file = output_file
+        self._output_dir = output_dir
         self._duration_limit = duration
         self._completed = False
+        self._reported_chunks = 0
 
         try:
-            # Start camera recording
+            # WHY give the camera a longer limit than the session?
+            # Context: this session's monitor thread stops the recording at
+            #   the limit. The camera limit is only a backstop (bounded file
+            #   size if the service hangs). It must come later, or the camera
+            #   would stop first and look like a crash.
             success = self.camera.start_recording(
-                output_file,
-                duration=None,
-            )  # We manage duration
+                output_dir,
+                duration=duration + CAMERA_LIMIT_MARGIN_SECONDS,
+            )
 
             if not success:
                 self.logger.error("Failed to start camera recording")
@@ -169,22 +193,36 @@ class RecordingSession:
         """
         Stop recording session.
 
+        If the monitor thread is already auto-stopping, waits until it has
+        finished (last chunk reported) instead of stopping twice.
+
         Returns:
             True if stopped successfully, False if not recording
 
         Example:
             session.stop()
         """
-        if self.state not in [RecordingState.RECORDING, RecordingState.STARTING]:
-            self.logger.warning(
-                f"Cannot stop - not recording (state: {self.state.value})",
-            )
-            return False
+        with self._stop_lock:
+            auto_stopping = self._is_auto_stopping()
+            if not auto_stopping:
+                if self.state not in [
+                    RecordingState.RECORDING,
+                    RecordingState.STARTING,
+                ]:
+                    self.logger.warning(
+                        f"Cannot stop - not recording (state: {self.state.value})",
+                    )
+                    return False
+                self.state = RecordingState.STOPPING
+
+        if auto_stopping:
+            self.logger.info("Auto-stop in progress, waiting for it to finish")
+            monitor = self._monitor_thread
+            if monitor is not None:
+                monitor.join()
+            return self.state == RecordingState.IDLE
 
         self.logger.info("Stopping recording session...")
-
-        # Update state
-        self.state = RecordingState.STOPPING
 
         # Stop monitoring
         self._stop_monitoring()
@@ -196,6 +234,9 @@ class RecordingSession:
             if success:
                 self.logger.info("Recording session stopped successfully")
                 self.state = RecordingState.IDLE
+
+                # The camera closed the last (partial) chunk: report it
+                self._report_new_chunks()
 
                 # Trigger completion callback if not already triggered
                 if not self._completed:
@@ -298,6 +339,7 @@ class RecordingSession:
         Background thread that monitors recording progress.
 
         Responsibilities:
+        - Report chunks as soon as they are closed
         - Check remaining time
         - Auto-stop when duration limit reached
         - Monitor camera health
@@ -309,18 +351,19 @@ class RecordingSession:
                 break
 
             try:
+                self._report_new_chunks()
+
                 remaining = self.get_remaining_time()
 
                 # Check for auto-stop
                 if remaining <= 0:
+                    if not self._claim_stop(RecordingState.STOPPING):
+                        break  # stop() got there first
                     self.logger.info("Duration limit reached, auto-stopping")
 
                     # Stop monitoring thread first
                     # (we're in it, so just signal and exit)
                     self._monitor_stop_event.set()
-
-                    # Update state
-                    self.state = RecordingState.STOPPING
 
                     # Stop camera
                     try:
@@ -328,6 +371,9 @@ class RecordingSession:
                     except Exception as e:
                         self.logger.error(f"Error stopping camera: {e}")
 
+                    # Report the last (partial) chunk BEFORE going IDLE:
+                    #   stop() waits for the monitor only while STOPPING
+                    self._report_new_chunks()
                     self.state = RecordingState.IDLE
 
                     # Trigger completion callback
@@ -346,25 +392,59 @@ class RecordingSession:
                         self.logger.error(
                             f"Camera health check failed: {health['error_message']}",
                         )
-                        if health.get("critical", False):
+                        critical = health.get("critical", False)
+                        if critical and self._claim_stop(RecordingState.ERROR):
                             self.logger.error("Critical camera error, stopping")
                             # WHY: Don't call stop() from monitor thread - would
                             # deadlock trying to join itself. Instead, follow the
                             # same pattern as auto-stop: signal, stop camera,
                             # trigger callback, and exit.
                             self._monitor_stop_event.set()
-                            self.state = RecordingState.ERROR
                             try:
                                 self.camera.stop_recording()
                             except Exception as e:
                                 self.logger.error(
                                     f"Error stopping on error: {e}",
                                 )
+                            self._report_new_chunks()  # keep what was recorded
                             self._trigger_error_callback(health["error_message"])
                             break
 
             except Exception as e:
                 self.logger.error(f"Error in monitoring thread: {e}")
+
+    def _is_auto_stopping(self) -> bool:
+        """True if the monitor thread is stopping the session right now."""
+        monitor = self._monitor_thread
+        return (
+            self.state == RecordingState.STOPPING
+            and monitor is not None
+            and monitor.is_alive()
+            and threading.current_thread() is not monitor
+        )
+
+    def _claim_stop(self, new_state: RecordingState) -> bool:
+        """Monitor thread: take over the stop unless stop() already did."""
+        with self._stop_lock:
+            if self.state != RecordingState.RECORDING:
+                return False
+            self.state = new_state
+            return True
+
+    def _report_new_chunks(self) -> None:
+        """Call on_chunk_complete for each chunk closed since last time."""
+        with self._chunk_lock:
+            chunks = self.camera.get_completed_chunks()
+            for chunk in chunks[self._reported_chunks :]:
+                self._reported_chunks += 1
+                self.logger.info(
+                    f"Chunk {self._reported_chunks} complete: {chunk.name}",
+                )
+                if self.on_chunk_complete:
+                    try:
+                        self.on_chunk_complete(chunk)
+                    except Exception as e:
+                        self.logger.error(f"Error in chunk callback: {e}")
 
     # =========================================================================
     # CALLBACK TRIGGERS
@@ -407,7 +487,8 @@ class RecordingSession:
         """
         return {
             "state": self.state.value,
-            "output_file": str(self._output_file) if self._output_file else None,
+            "output_dir": str(self._output_dir) if self._output_dir else None,
+            "chunks_completed": self._reported_chunks,
             "elapsed_time": self.get_elapsed_time(),
             "remaining_time": self.get_remaining_time(),
             "duration_limit": self._duration_limit,
@@ -427,7 +508,8 @@ class RecordingSession:
 
         info = [
             f"State: {status['state']}",
-            f"File: {status['output_file']}",
+            f"Folder: {status['output_dir']}",
+            f"Chunks: {status['chunks_completed']}",
             f"Elapsed: {format_duration(status['elapsed_time'])}",
             f"Remaining: {format_duration(status['remaining_time'])}",
         ]
@@ -462,7 +544,7 @@ class RecordingSession:
 
         Usage:
             with RecordingSession(camera) as session:
-                session.start(Path("video.mp4"))
+                session.start(Path("recording/session_1"))
         """
         return self
 

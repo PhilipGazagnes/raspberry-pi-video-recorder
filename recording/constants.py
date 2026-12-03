@@ -17,8 +17,10 @@ enums, FFmpeg-specific constants, and utility functions.
 
 from enum import Enum
 from pathlib import Path
+from typing import Optional
 
 from config.settings import (
+    CHUNK_DURATION,
     VIDEO_CODEC,
     VIDEO_CRF,
     VIDEO_FPS,
@@ -78,6 +80,10 @@ MIN_FREE_SPACE_GB = 5.0
 # "error" only shows errors, keeps output clean
 # Options: quiet, panic, fatal, error, warning, info, verbose, debug
 FFMPEG_LOG_LEVEL = "error"
+
+# Files FFmpeg writes next to the chunks in a session folder
+CHUNK_LIST_NAME = "chunks.csv"  # one "file,start,end" line per closed chunk
+FFMPEG_LOG_NAME = "ffmpeg.log"  # FFmpeg's messages (read to explain failures)
 
 # WHY 10M buffer size: Absorbs temporary USB/storage slowdowns without
 #   dropping frames
@@ -180,23 +186,32 @@ MAX_CPU_TEMP = 75.0
 # =============================================================================
 
 
-def get_ffmpeg_command(
+# One parameter per independent FFmpeg setting: grouping them would only
+# hide what the command depends on.
+def get_ffmpeg_command(  # noqa: PLR0913
     input_device: str,
-    output_file: str,
+    output_pattern: str,
+    chunk_list: str,
+    chunk_duration: float = CHUNK_DURATION,
+    max_duration: Optional[float] = None,
     width: int = VIDEO_WIDTH,
     height: int = VIDEO_HEIGHT,
     fps: int = VIDEO_FPS,
 ) -> list[str]:
     """
-    Generate FFmpeg command for video capture.
+    Generate FFmpeg command for chunked video capture.
 
-    This creates the command-line arguments for FFmpeg to capture
-    video from a USB webcam and encode it to a file. Video only: the
-    file never contains an audio track (see "-an" below).
+    One FFmpeg process captures the USB webcam and cuts the video into
+    chunks of chunk_duration seconds. Because FFmpeg never restarts, the
+    chunks join with no missing frames. Video only: the files never
+    contain an audio track (see "-an" below).
 
     Args:
         input_device: Camera device path (e.g., /dev/video0)
-        output_file: Output filename with path
+        output_pattern: Chunk path pattern, e.g. "dir/session_part%03d.mp4"
+        chunk_list: CSV file where FFmpeg appends one line per closed chunk
+        chunk_duration: Chunk length in seconds
+        max_duration: Stop FFmpeg after this many seconds (None = no limit)
         width: Video width in pixels
         height: Video height in pixels
         fps: Frame rate
@@ -205,7 +220,7 @@ def get_ffmpeg_command(
         List of command arguments for subprocess
 
     Example:
-        cmd = get_ffmpeg_command("/dev/video0", "output.mp4")
+        cmd = get_ffmpeg_command("/dev/video0", "s_part%03d.mp4", "s.csv")
         subprocess.Popen(cmd)
     """
     command = [
@@ -239,10 +254,36 @@ def get_ffmpeg_command(
         "-an",
     ]
 
-    # Final output options
+    # WHY force keyframes on chunk boundaries?
+    # Context: the segment muxer can only cut on a keyframe. Forcing one
+    #   every chunk_duration seconds makes each chunk exactly that long
+    #   and lets each one start with a full picture (playable on its own).
+    command.extend(
+        ["-force_key_frames", f"expr:gte(t,n_forced*{chunk_duration})"],
+    )
+    if max_duration:
+        command.extend(["-t", str(max_duration)])
+
+    # Segment muxer: one output, cut into numbered chunk files
     command.extend(
         [
-            "-movflags",
+            "-f",
+            "segment",
+            "-segment_time",
+            str(chunk_duration),
+            "-segment_start_number",
+            "1",  # part001 is the first chunk
+            "-reset_timestamps",
+            "1",  # each chunk starts at t=0
+            "-segment_format",
+            "mp4",
+            # WHY a chunk list: FFmpeg appends "file,start,end" to this CSV
+            #   only when a chunk is closed, so a listed chunk is complete.
+            "-segment_list",
+            chunk_list,
+            "-segment_list_type",
+            "csv",
+            "-segment_format_options",
             # WHY frag_keyframe+empty_moov: Ensures valid MP4 even if
             # interrupted. Context: We stop FFmpeg with SIGTERM (manual stop),
             # not natural completion. Standard movflags require FFmpeg to
@@ -256,13 +297,13 @@ def get_ffmpeg_command(
             # guaranteed validity
             # Alternative: +faststart requires natural completion (not
             # suitable)
-            "+frag_keyframe+empty_moov",
+            "movflags=+frag_keyframe+empty_moov",
             # Logging
             "-loglevel",
             FFMPEG_LOG_LEVEL,
-            # Output file (overwrite if exists)
+            # Output pattern (overwrite if exists)
             "-y",
-            output_file,
+            output_pattern,
         ],
     )
 

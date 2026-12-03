@@ -226,7 +226,10 @@ def quick_check() -> bool:
             session.on_error = lambda msg: logger.error(f"📹 Recording error: {msg}")
 
             # Start recording
-            success = session.start(video_path, duration=RECORDING_DURATION_SECONDS)
+            # The session writes chunks into a folder; a check this short
+            # gives one chunk, which becomes the video to save and upload
+            session_dir = video_path.with_suffix("")
+            success = session.start(session_dir, duration=RECORDING_DURATION_SECONDS)
             if not success:
                 logger.error("❌ Failed to start recording")
                 return False
@@ -241,6 +244,10 @@ def quick_check() -> bool:
             # Stop recording
             session.stop()
             session.cleanup()
+
+            chunks = camera.get_completed_chunks()
+            if chunks:
+                video_path = chunks[0]
 
         # Log "recording ended" progress
         logger.info(f"📢 {MESSAGE_RECORDING_END}")

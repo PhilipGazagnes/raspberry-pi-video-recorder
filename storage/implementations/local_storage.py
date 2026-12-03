@@ -96,7 +96,7 @@ class LocalStorage(StorageInterface):
 
         Process:
         1. Check disk space
-        2. Generate filename and save to pending/
+        2. Move the file to pending/ (same name)
         3. Validate file integrity
         4. Get file size and duration
         5. Create metadata entry
@@ -118,9 +118,14 @@ class LocalStorage(StorageInterface):
         dest_path = None  # Initialize to avoid UnboundLocalError in except block
         try:
             # Save file to pending directory
+            # WHY keep the source name: chunk names are unique
+            #   (session timestamp with ms + part number). A name generated
+            #   here has 1 s resolution, so two chunks saved in the same
+            #   second (e.g. at recovery) would collide.
             dest_path = self.file_manager.save_file(
                 source_path,
                 destination_dir=DIR_PENDING,
+                custom_filename=source_path.name,
             )
 
             self.logger.info(f"Saved video file: {dest_path.name}")
