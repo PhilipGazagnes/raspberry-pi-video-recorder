@@ -8,7 +8,7 @@ Tests cover:
 2. Camera manager basic operations
 3. Recording session lifecycle
 4. Factory creates correct implementations
-5. Duration tracking and extensions
+5. Duration tracking and auto-stop
 """
 
 import tempfile
@@ -17,7 +17,6 @@ from pathlib import Path
 import pytest
 
 # Import constants
-from config.settings import EXTENSION_DURATION
 from recording.constants import RecordingState
 
 # Import controllers
@@ -287,22 +286,6 @@ class TestRecordingSession:
         # Session goes back to IDLE after stopping
         assert session.state == RecordingState.IDLE
 
-    def test_extend_recording(self, camera_manager, temp_output_dir):
-        """RecordingSession can extend duration"""
-        session = RecordingSession(camera_manager)
-        output_file = temp_output_dir / "test_video.mp4"
-
-        # Start recording
-        session.start(output_file, duration=600)
-
-        # Extend
-        initial_limit = session._current_duration_limit
-        result = session.extend()
-
-        assert result is True
-        assert session._current_duration_limit == initial_limit + EXTENSION_DURATION
-        assert session._extension_count == 1
-
     def test_callbacks(self, camera_manager, temp_output_dir):
         """RecordingSession callbacks are triggered"""
         session = RecordingSession(camera_manager)
@@ -402,34 +385,6 @@ class TestIntegration:
         session.stop()
 
         assert session.state == RecordingState.IDLE
-        assert output_file.exists()
-
-        # Cleanup
-        camera.cleanup()
-        capture.cleanup()
-
-    def test_recording_with_extension(self, temp_output_dir):
-        """Test recording with duration extension"""
-        capture = create_capture(force_mock=True, fast_mode=True)
-        camera = CameraManager(capture=capture)
-        session = RecordingSession(camera)
-
-        output_file = temp_output_dir / "recording.mp4"
-
-        # Start recording
-        session.start(output_file, duration=600)
-
-        # Extend once
-        session.extend()
-        assert session._extension_count == 1
-
-        # Extend again
-        session.extend()
-        assert session._extension_count == 2
-
-        # Stop
-        session.stop()
-
         assert output_file.exists()
 
         # Cleanup

@@ -14,7 +14,7 @@ Single-camera video recording system with hardware button control. Users press a
 - **Simple Operation**: One button, three LEDs, zero user intervention needed
 
 **Key Features:**
-- 🎥 One-button video recording (start/stop/extend)
+- 🎥 One-button video recording (start/stop)
 - 📤 Silent background upload queue to YouTube
 - 💡 LED status indicators (Green=Ready, Orange=Busy, Red=Error)
 - 🔇 Silent operation (no audio feedback during normal operation)
@@ -116,7 +116,7 @@ cd raspberry-pi-video-recorder
 
 **Recording:**
 - Video resolution, FPS, codec settings
-- Recording durations (default, extension, maximum)
+- Recording duration (default)
 - Camera device path
 
 **Storage:**
@@ -252,7 +252,7 @@ The project includes VS Code settings that will:
 - **States**: BOOTING, READY, RECORDING, PROCESSING, ERROR
 - **Button Logic**:
   - READY: Single press = start recording
-  - RECORDING: Single press = stop, Double press = extend (+5min)
+  - RECORDING: Single press = stop
   - ERROR: Single press = attempt recovery
 - **Callbacks**: Notifies other components of state changes
 
@@ -288,8 +288,7 @@ The project includes VS Code settings that will:
 **Recording Session (`recording/recording_session.py`)**
 - Session lifecycle management
 - Duration tracking (10min default)
-- Extension capability (+5min, max 25min total)
-- Time-based warnings (1-minute remaining)
+- Auto-stop at the duration limit
 
 #### Background Processing
 
@@ -340,18 +339,14 @@ GPIO_LED_RED = 19       # Red LED (error) - Hardware PWM
    - Recording begins (10 minutes default)
    - Silent operation
 
-2. **Extend Recording** (optional): Double button press during recording
-   - Adds 5 minutes (max 25 minutes total)
-   - Silent operation
-
-3. **Stop Recording**: Single button press (or auto-stop at duration limit)
+2. **Stop Recording**: Single button press (or auto-stop at duration limit)
    - Green LED stops blinking
    - Orange LED turns on briefly (2-3 seconds while saving to storage)
    - Video saved to storage database
    - **Green LED returns immediately** → System READY for next recording
    - Upload queued in background (invisible to user)
 
-4. **Back-to-back recordings**: Repeat step 1 immediately
+3. **Back-to-back recordings**: Repeat step 1 immediately
    - No waiting for uploads to complete
    - Record as many videos as needed
    - Uploads process in background queue (oldest first, one at a time)

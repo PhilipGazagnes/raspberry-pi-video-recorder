@@ -30,10 +30,6 @@ from config.settings import (
     LED_ERROR_PATTERN,
     LED_ERROR_PAUSE_DURATION,
     LED_ERROR_STEP_DURATION,
-    LED_EXTENSION_ADDED_PATTERN,
-    LED_EXTENSION_ADDED_PAUSE_DURATION,
-    LED_EXTENSION_ADDED_REPEAT_COUNT,
-    LED_EXTENSION_ADDED_STEP_DURATION,
     LED_RECORDING_PATTERN,
     LED_RECORDING_PAUSE_DURATION,
     LED_RECORDING_STARTED_PATTERN,
@@ -44,15 +40,6 @@ from config.settings import (
     LED_RECORDING_STARTING_PAUSE_DURATION,
     LED_RECORDING_STARTING_STEP_DURATION,
     LED_RECORDING_STEP_DURATION,
-    LED_RECORDING_WARN1_PATTERN,
-    LED_RECORDING_WARN1_PAUSE_DURATION,
-    LED_RECORDING_WARN1_STEP_DURATION,
-    LED_RECORDING_WARN2_PATTERN,
-    LED_RECORDING_WARN2_PAUSE_DURATION,
-    LED_RECORDING_WARN2_STEP_DURATION,
-    LED_RECORDING_WARN3_PATTERN,
-    LED_RECORDING_WARN3_PAUSE_DURATION,
-    LED_RECORDING_WARN3_STEP_DURATION,
     LED_UPLOAD_BLINK_INTERVAL,
 )
 from hardware.constants import (
@@ -203,10 +190,6 @@ class LEDController:
                     LED_RECORDING_PAUSE_DURATION,
                     repeat_count=None,  # Continuous
                 )
-            elif pattern == LEDPattern.WARNING:
-                # Warning pattern - will be set by play_warning_sequence()
-                # This is called from external code, keep compatibility
-                self.play_warning_sequence()
             else:
                 self.logger.warning(
                     f"Pattern {pattern.value} has should_blink=True "
@@ -256,37 +239,6 @@ class LEDController:
             self.logger.debug(f"LEDs ON: {', '.join(on_leds)}")
         else:
             self.logger.debug("All LEDs OFF")
-
-    def _start_blinking(
-        self,
-        color: LEDColor,
-        interval: float,
-    ) -> None:
-        """
-        Start blinking a specific LED.
-
-        Args:
-            color: Which LED to blink (from LEDColor enum)
-            interval: Time between blinks in seconds
-        """
-        # Ensure no thread is already running
-        self._stop_blinking()
-
-        # Reset stop event
-        self._blink_stop_event.clear()
-
-        # Start new blink thread
-        self._blink_thread = threading.Thread(
-            target=self._blink_worker,
-            args=(color, interval),
-            daemon=True,
-            name=f"LED-Blink-{color.value}",
-        )
-        self._blink_thread.start()
-
-        self.logger.debug(
-            f"Started blinking {color.value} LED at {1/interval:.1f}Hz",
-        )
 
     def _stop_blinking(self) -> None:
         """Stop any current blinking pattern."""
@@ -465,69 +417,6 @@ class LEDController:
         # Restore original pattern
         self._restore_pattern(restore_pattern)
 
-    def flash_extension_success(self) -> None:
-        """
-        Flash green LED using 12-step pattern to confirm time extension.
-
-        Quick visual feedback that recording extension was successful.
-        Blocks until flash completes. Caller should set appropriate pattern after.
-
-        Uses LED_EXTENSION_ADDED pattern from settings.
-
-        Example:
-            led.flash_extension_success()  # Quick confirmation flash (blocking)
-            led.set_status(LEDPattern.RECORDING)  # Set next pattern
-        """
-        self.logger.info("Flashing extension success")
-
-        # Save current pattern (no longer used for restore, kept for compatibility)
-        original_pattern = self.current_pattern
-
-        # Run flash sequence and wait for completion (blocking)
-        flash_thread = threading.Thread(
-            target=self._extension_flash_worker,
-            args=(original_pattern,),
-            daemon=True,
-            name="LED-Extension-Flash",
-        )
-        flash_thread.start()
-
-        # Wait for flash to complete before returning
-        flash_thread.join()
-
-    def _extension_flash_worker(self, restore_pattern: LEDPattern) -> None:
-        """
-        Background worker for extension success flash using pattern framework.
-
-        Executes extension pattern, then restores original pattern.
-
-        Args:
-            restore_pattern: Pattern to restore after flashing
-        """
-        # Stop any current animation
-        self._stop_blinking()
-
-        # Execute extension pattern
-        self._start_pattern(
-            LED_EXTENSION_ADDED_PATTERN,
-            LED_EXTENSION_ADDED_STEP_DURATION,
-            LED_EXTENSION_ADDED_PAUSE_DURATION,
-            repeat_count=LED_EXTENSION_ADDED_REPEAT_COUNT,
-        )
-
-        # Wait for pattern thread to complete (join instead of sleep)
-        if self._blink_thread and self._blink_thread.is_alive():
-            # Calculate expected duration
-            cycle_time = (
-                12 * LED_EXTENSION_ADDED_STEP_DURATION
-            ) + LED_EXTENSION_ADDED_PAUSE_DURATION
-            total_time = cycle_time * LED_EXTENSION_ADDED_REPEAT_COUNT
-            self._blink_thread.join(timeout=total_time + 0.5)
-
-        # Turn off LEDs after flash completes
-        # Caller (recorder_service) will set appropriate pattern based on remaining time
-        self._set_all_leds(False, False, False)
-
     def flash_recording_started(self) -> None:
         """
         Flash green LED using 12-step pattern when recording starts.
@@ -605,63 +494,11 @@ class LEDController:
             repeat_count=None,  # Continuous until interrupted
         )
 
-    def play_warning_sequence(self, level: int = 3) -> None:
-        """
-        Start warning sequence animation using 12-step pattern framework.
-
-        This is called when recording time warning is reached.
-        Supports multiple warning levels with different patterns.
-
-        Args:
-            level: Warning level (1, 2, or 3)
-                   1 = Early warning (3 minutes) - Green+Orange double blink
-                   2 = Mid warning (2 minutes) - All colors rapid sequence
-                   3 = Final warning (1 minute) - Fast all-LED flash
-
-        Stops when:
-        - Recording is extended
-        - Recording completes
-        - Pattern changes to something else
-
-        Example:
-            led.play_warning_sequence(1)  # Level 1 warning
-            led.play_warning_sequence(3)  # Level 3 warning (default)
-        """
-        self.logger.info(f"Starting warning sequence level {level}")
-
-        # Stop any current blinking
-        self._stop_blinking()
-
-        # Update current pattern so set_status() knows we're in warning mode
-        self.current_pattern = LEDPattern.WARNING
-
-        # Select pattern based on level
-        if level == 1:
-            pattern = LED_RECORDING_WARN1_PATTERN
-            step_duration = LED_RECORDING_WARN1_STEP_DURATION
-            pause_duration = LED_RECORDING_WARN1_PAUSE_DURATION
-        elif level == 2:
-            pattern = LED_RECORDING_WARN2_PATTERN
-            step_duration = LED_RECORDING_WARN2_STEP_DURATION
-            pause_duration = LED_RECORDING_WARN2_PAUSE_DURATION
-        else:  # level 3 (default)
-            pattern = LED_RECORDING_WARN3_PATTERN
-            step_duration = LED_RECORDING_WARN3_STEP_DURATION
-            pause_duration = LED_RECORDING_WARN3_PAUSE_DURATION
-
-        # Start warning pattern (continuous, no repeat limit)
-        self._start_pattern(
-            pattern,
-            step_duration,
-            pause_duration,
-            repeat_count=None,  # Infinite
-        )
-
     def _restore_pattern(self, pattern: LEDPattern) -> None:
         """
         Restore a previous LED pattern.
 
-        Used by flash_error and flash_extension_success to return to normal.
+        Used by flash_error to return to normal.
 
         Args:
             pattern: Pattern to restore

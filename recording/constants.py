@@ -31,8 +31,7 @@ from config.settings import (
 # RECORDING DURATION CONFIGURATION
 # =============================================================================
 # NOTE: Duration settings moved to config/settings.py
-# Import from there: DEFAULT_RECORDING_DURATION, EXTENSION_DURATION,
-# MAX_RECORDING_DURATION, WARNING_TIME
+# Import from there: DEFAULT_RECORDING_DURATION
 
 
 # =============================================================================

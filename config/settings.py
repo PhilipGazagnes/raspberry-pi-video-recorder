@@ -72,27 +72,6 @@ LED_RECORDING_STARTED_STEP_DURATION = 0.05
 LED_RECORDING_STARTED_PAUSE_DURATION = 0
 LED_RECORDING_STARTED_REPEAT_COUNT = 1
 
-# Warning Level 1 (WARNING_TIME_1)
-LED_RECORDING_WARN1_PATTERN = "G-x-G-x-G-x-G-x-x-x-x-x"
-LED_RECORDING_WARN1_STEP_DURATION = 0.083
-LED_RECORDING_WARN1_PAUSE_DURATION = 0.0
-
-# Warning Level 2 (WARNING_TIME_2)
-LED_RECORDING_WARN2_PATTERN = "GO-x-GO-x-GO-x-GO-x-x-x-x-x"
-LED_RECORDING_WARN2_STEP_DURATION = 0.083
-LED_RECORDING_WARN2_PAUSE_DURATION = 0
-
-# Warning Level 3 (WARNING_TIME_3)
-LED_RECORDING_WARN3_PATTERN = "GOR-x-GOR-x-GOR-x-GOR-x-x-x-x-x"
-LED_RECORDING_WARN3_STEP_DURATION = 0.083
-LED_RECORDING_WARN3_PAUSE_DURATION = 0.0
-
-# Extension Added
-LED_EXTENSION_ADDED_PATTERN = "G-x-G-x-G-x-G-x-G-x-G-x"
-LED_EXTENSION_ADDED_STEP_DURATION = 0.05
-LED_EXTENSION_ADDED_PAUSE_DURATION = 0
-LED_EXTENSION_ADDED_REPEAT_COUNT = 1
-
 # Error - Red flash to grab attention
 LED_ERROR_PATTERN = "R-R-R-R-R-R-x-x-x-x-x-x"
 LED_ERROR_STEP_DURATION = 0.083
@@ -117,19 +96,6 @@ SPEAKER_DEVICE = "hw:1,0"  # USB speaker device
 
 # Recording Durations (in seconds)
 DEFAULT_RECORDING_DURATION = 600  # (10 minute)
-EXTENSION_DURATION = 300  # (5 minute)
-MAX_RECORDING_DURATION = 1200  # (20 minutes)
-
-# Progressive Warning System (seconds before end)
-# Multiple warning levels provide escalating visual feedback as time runs out
-# Set to 0 to disable a warning level
-WARNING_TIME_1 = 120  # Level 1: 2 minutes
-WARNING_TIME_2 = 60  # Level 2: 1 minute
-WARNING_TIME_3 = 30  # Level 3: 30 seconds
-
-# Legacy: Single warning threshold (kept for backward compatibility)
-# If you only want one warning, set WARNING_TIME_1 and WARNING_TIME_2 to 0
-WARNING_TIME = WARNING_TIME_1  # Default to final warning level
 
 # Network Connectivity Monitoring
 NETWORK_CHECK_INTERVAL = 30  # Check internet every 30 seconds (configurable)
@@ -214,7 +180,7 @@ HEARTBEAT_TIMEOUT = int(os.getenv("HEARTBEAT_TIMEOUT", "30"))  # seconds
 
 # Remote Control Configuration
 # File-based control for triggering actions via SSH/scripts
-# Commands: START, STOP, EXTEND, STATUS
+# Commands: START, STOP, STATUS
 CONTROL_FILE = os.getenv(
     "CONTROL_FILE",
     "/tmp/recorder_control.cmd",  # noqa: S108

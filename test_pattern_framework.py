@@ -19,12 +19,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from config.settings import (
     LED_ERROR_PATTERN,
-    LED_EXTENSION_ADDED_PATTERN,
     LED_RECORDING_PATTERN,
     LED_RECORDING_STARTED_PATTERN,
-    LED_RECORDING_WARN1_PATTERN,
-    LED_RECORDING_WARN2_PATTERN,
-    LED_RECORDING_WARN3_PATTERN,
 )
 from hardware.constants import LEDPattern
 from hardware.controllers.led_controller import LEDController
@@ -47,10 +43,6 @@ def test_pattern_validation():
     test_patterns = {
         "Recording": LED_RECORDING_PATTERN,
         "Recording Started": LED_RECORDING_STARTED_PATTERN,
-        "Warning Level 1": LED_RECORDING_WARN1_PATTERN,
-        "Warning Level 2": LED_RECORDING_WARN2_PATTERN,
-        "Warning Level 3": LED_RECORDING_WARN3_PATTERN,
-        "Extension Added": LED_EXTENSION_ADDED_PATTERN,
         "Error": LED_ERROR_PATTERN,
     }
 
@@ -96,32 +88,12 @@ def test_pattern_execution():
             led.flash_recording_started()
             time.sleep(2)
 
-            # Test 3: Extension flash
-            logger.info("Testing extension added flash...")
-            led.flash_extension_success()
-            time.sleep(2)
-
-            # Test 4: Warning level 1
-            logger.info("Testing warning level 1 (3 seconds)...")
-            led.play_warning_sequence(level=1)
-            time.sleep(3)
-
-            # Test 5: Warning level 2
-            logger.info("Testing warning level 2 (3 seconds)...")
-            led.play_warning_sequence(level=2)
-            time.sleep(3)
-
-            # Test 6: Warning level 3
-            logger.info("Testing warning level 3 (3 seconds)...")
-            led.play_warning_sequence(level=3)
-            time.sleep(3)
-
-            # Test 7: Error flash
+            # Test 3: Error flash
             logger.info("Testing error flash...")
             led.flash_error()
             time.sleep(3)
 
-            # Test 8: Static patterns
+            # Test 4: Static patterns
             logger.info("Testing static patterns...")
             led.set_status(LEDPattern.READY)
             time.sleep(1)

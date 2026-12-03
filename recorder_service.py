@@ -17,11 +17,11 @@ State Flow:
                 |                  (save to storage)|
                 +------------ ERROR (with recovery)-+
 
-Button Logic:
-- READY: Short or long press = start recording
-- RECORDING: Short press = stop, Long press = extend (+5min)
+Button Logic (short and long presses do the same thing):
+- READY: Press = start recording
+- RECORDING: Press = stop
 - PROCESSING: Brief state while saving (2-3 seconds), button disabled
-- ERROR: Short or long press = attempt recovery
+- ERROR: Press = attempt recovery
 
 Upload Queue:
 - Runs in background thread
@@ -50,7 +50,6 @@ from config.settings import (
     CLEANUP_INTERVAL_SECONDS,
     CONTROL_FILE,
     DEFAULT_RECORDING_DURATION,
-    EXTENSION_DURATION,
     HEARTBEAT_FILE,
     HEARTBEAT_INTERVAL,
     MAX_UPLOAD_RETRIES,
@@ -58,9 +57,6 @@ from config.settings import (
     RESTART_COUNTER_FILE,
     RETRY_DELAY_SECONDS,
     STORAGE_BASE_PATH,
-    WARNING_TIME_1,
-    WARNING_TIME_2,
-    WARNING_TIME_3,
     YOUTUBE_PLAYLIST_ID,
 )
 from core.network import check_internet_connectivity
@@ -79,13 +75,6 @@ class SystemState(Enum):
     RECORDING = "recording"
     PROCESSING = "processing"  # Brief state while saving to storage
     ERROR = "error"
-
-
-class ButtonPress(Enum):
-    """Button press types detected by ButtonController."""
-
-    SHORT = "short"
-    LONG = "long"
 
 
 class RecorderService:
@@ -179,14 +168,14 @@ class RecorderService:
         self.storage.on_storage_error = self._handle_storage_error
 
         # Recording session callbacks will be set when session starts
-        # (on_warning, on_complete callbacks)
+        # (on_complete callback)
 
     def run(self):
         """
         Main service loop.
 
         Runs until shutdown signal received.
-        Monitors recording state, handles warnings, coordinates uploads.
+        Monitors recording state, coordinates uploads.
         """
         self.running = True
         self.logger.info("Starting Recorder Service main loop...")
@@ -229,7 +218,7 @@ class RecorderService:
 
         # If recording, check session health
         if self.state == SystemState.RECORDING and self.current_session:
-            # RecordingSession handles its own timing and warnings
+            # RecordingSession handles its own timing and auto-stop
             # We just need to check if camera is still healthy
             if not self.camera.is_recording():
                 self.logger.error("Camera stopped unexpectedly!")
@@ -318,10 +307,8 @@ class RecorderService:
         File-based approach: cheap to check (tmpfs), flexible, simple.
 
         Supported commands:
-        - START: Start recording (like short button press in READY state)
-        - STOP: Stop recording (like short button press in RECORDING state)
-        - EXTEND: Extend recording by 5 minutes (like long press in
-          RECORDING)
+        - START: Start recording (like a button press in READY state)
+        - STOP: Stop recording (like a button press in RECORDING state)
         - STATUS: Log current state (for debugging)
 
         WHY file-based control instead of signals or sockets:
@@ -367,7 +354,7 @@ class RecorderService:
         Separated from _check_control_commands to reduce complexity.
 
         Args:
-            command: Command string (START, STOP, EXTEND, STATUS)
+            command: Command string (START, STOP, STATUS)
         """
         if command == "START":
             if self.state == SystemState.READY:
@@ -386,16 +373,6 @@ class RecorderService:
             else:
                 self.logger.warning(
                     f"Remote STOP ignored - state is {self.state.value} "
-                    "(must be RECORDING)",
-                )
-
-        elif command == "EXTEND":
-            if self.state == SystemState.RECORDING:
-                self.logger.info("Remote EXTEND → extending recording")
-                self._extend_recording()
-            else:
-                self.logger.warning(
-                    f"Remote EXTEND ignored - state is {self.state.value} "
                     "(must be RECORDING)",
                 )
 
@@ -483,66 +460,26 @@ class RecorderService:
         Called by ButtonController when button pressed.
 
         Args:
-            press_type: "short" or "long"
+            press_type: "short" or "long" (both trigger the same action)
         """
-        press = ButtonPress.SHORT if press_type == "short" else ButtonPress.LONG
+        # WHY ignore the press type?
+        # Context: ButtonController stays generic and still reports
+        #   short vs long presses. This service has one action per state,
+        #   so a long press is just a press (a user holding the button
+        #   too long still gets what they expect).
         self.logger.info(f"Button press: {press_type} in state {self.state.value}")
 
-        # Delegate to state-specific handlers
         if self.state == SystemState.READY:
-            self._handle_button_ready(press)
+            # Immediate LED feedback (button acknowledged), camera init ~1s
+            self.led.flash_starting()
+            self._start_recording()
         elif self.state == SystemState.RECORDING:
-            self._handle_button_recording(press)
-        elif self.state == SystemState.PROCESSING:
-            self._handle_button_processing(press)
-        elif self.state == SystemState.ERROR:
-            self._handle_button_error(press)
-
-    def _handle_button_ready(self, press: ButtonPress):
-        """
-        Handle button in READY state.
-
-        Short or long press: Start recording (both trigger same action)
-        """
-        # Both short and long press start recording in READY state
-        self.logger.debug(f"{press.value} press in READY → start recording")
-
-        # Immediate LED feedback (button acknowledged)
-        self.led.flash_starting()
-
-        # Start recording (camera init takes ~1s)
-        self._start_recording()
-
-    def _handle_button_recording(self, press: ButtonPress):
-        """
-        Handle button in RECORDING state.
-
-        Short press: Stop recording
-        Long press: Extend recording by 5 minutes
-        """
-        if press == ButtonPress.SHORT:
             self._stop_recording()
-        elif press == ButtonPress.LONG:
-            self._extend_recording()
-
-    def _handle_button_processing(self, press: ButtonPress):
-        """
-        Handle button in PROCESSING state.
-
-        All presses ignored - must wait for storage save to complete.
-        This is very brief (2-3 seconds).
-        """
-        self.logger.debug(f"{press.value} press ignored in PROCESSING state (busy)")
-
-    def _handle_button_error(self, press: ButtonPress):
-        """
-        Handle button in ERROR state.
-
-        Short or long press: Attempt recovery (both trigger same action)
-        """
-        # Both short and long press attempt recovery in ERROR state
-        self.logger.debug(f"{press.value} press in ERROR → attempt recovery")
-        self._attempt_recovery()
+        elif self.state == SystemState.PROCESSING:
+            # Must wait for storage save to complete (2-3 seconds)
+            self.logger.debug("Press ignored in PROCESSING state (busy)")
+        elif self.state == SystemState.ERROR:
+            self._attempt_recovery()
 
     # =========================================================================
     # RECORDING OPERATIONS
@@ -581,10 +518,7 @@ class RecorderService:
         # Create recording session
         self.current_session = RecordingSession(camera_manager=self.camera)
 
-        # Setup session callbacks (silent - no audio warning)
-        self.current_session.on_warning = lambda level: self._handle_recording_warning(
-            level,
-        )
+        # Setup session callbacks
         self.current_session.on_complete = self._handle_recording_complete
 
         # Start recording
@@ -638,7 +572,11 @@ class RecorderService:
         # Transition to PROCESSING first (orange LED while saving)
         self._transition_to_processing()
 
-        # Stop the session
+        # WHY detach on_complete before stopping?
+        # Context: session.stop() fires on_complete, which is wired to the
+        #   auto-stop handler. On a manual stop that would log a false
+        #   "duration limit" stop and re-enter this method for nothing.
+        session.on_complete = None
         session.stop()
         session.cleanup()  # Clean up monitoring thread and resources
 
@@ -665,71 +603,6 @@ class RecorderService:
         # Immediately back to READY (green LED)
         # Upload happens in background, invisible to user
         self._transition_to_ready()
-
-    def _extend_recording(self):
-        """
-        Extend current recording by 5 minutes.
-
-        Called when user double-presses button during recording.
-        Silent operation - no audio feedback.
-        """
-        if not self.current_session:
-            self.logger.warning("No active session to extend")
-            return
-
-        self.logger.info("Extending recording session")
-
-        # Extend the session
-        success = self.current_session.extend()
-
-        if success:
-            extension_minutes = EXTENSION_DURATION // 60
-            extension_seconds = EXTENSION_DURATION % 60
-            if extension_seconds > 0:
-                time_str = f"{extension_minutes}:{extension_seconds:02d}"
-                self.logger.info(f"Recording extended by {time_str}")
-            else:
-                self.logger.info(f"Recording extended by {extension_minutes} minutes")
-
-            # Flash green to confirm extension (blocking call)
-            self.led.flash_extension_success()
-
-            # Set appropriate LED pattern based on new remaining time
-            remaining = self.current_session.get_remaining_time()
-            if remaining > WARNING_TIME_1:
-                self.led.set_status(LEDPattern.RECORDING)
-            elif remaining > WARNING_TIME_2:
-                self.led.play_warning_sequence(level=1)
-            elif remaining > WARNING_TIME_3:
-                self.led.play_warning_sequence(level=2)
-            else:
-                self.led.play_warning_sequence(level=3)
-        else:
-            self.logger.warning("Failed to extend recording (max duration reached?)")
-
-    def _handle_recording_warning(self, level: int):
-        """
-        Handle recording warning from recording session.
-
-        Called by RecordingSession at progressive warning thresholds.
-        Args:
-            level: Warning level (1=180s, 2=120s, 3=60s remaining)
-        """
-        warning_times = {1: WARNING_TIME_1, 2: WARNING_TIME_2, 3: WARNING_TIME_3}
-        warning_time = warning_times.get(level, WARNING_TIME_3)
-
-        warning_minutes = warning_time // 60
-        warning_seconds = warning_time % 60
-        if warning_minutes > 0 and warning_seconds > 0:
-            time_remaining = f"{warning_minutes}:{warning_seconds:02d}"
-        elif warning_minutes > 0:
-            time_remaining = f"{warning_minutes} minute(s)"
-        else:
-            time_remaining = f"{warning_seconds} seconds"
-        self.logger.info(f"Recording warning level {level}: {time_remaining} remaining")
-
-        # Play LED warning sequence with appropriate intensity
-        self.led.play_warning_sequence(level=level)
 
     def _handle_recording_complete(self):
         """
