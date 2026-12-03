@@ -8,8 +8,7 @@ Handles video uploads with resumable upload protocol.
 import logging
 import os
 import time
-from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
 try:
     from googleapiclient.discovery import build
@@ -35,14 +34,10 @@ from upload.constants import (
     UploadStatus,
 )
 from upload.interfaces.uploader_interface import (
-    RemoteVideo,
     UploaderError,
     UploaderInterface,
     UploadResult,
 )
-
-# The API returns at most 50 items per page, and takes at most 50 ids
-YOUTUBE_PAGE_SIZE = 50
 
 
 class YouTubeUploader(UploaderInterface):
@@ -82,7 +77,7 @@ class YouTubeUploader(UploaderInterface):
 
         self.oauth_manager = oauth_manager
         self.default_playlist_id = playlist_id
-        self.youtube_service: Any = None  # API client, built below
+        self.youtube_service = None
 
         # Initialize YouTube service
         self._initialize_service()
@@ -378,74 +373,6 @@ class YouTubeUploader(UploaderInterface):
                 f"Failed to add video to playlist: {e.reason}",
             )
 
-    def list_playlist_videos(self, playlist_id: str) -> List[RemoteVideo]:
-        """
-        List every video in a playlist, with its publish date and likes.
-
-        Two steps: the playlist gives the video ids (page by page), then
-        videos.list gives each video's date and like count, 50 ids per call.
-        Each call costs 1 quota unit.
-        """
-        self._require_service()
-        try:
-            video_ids = self._list_playlist_video_ids(playlist_id)
-            videos: List[RemoteVideo] = []
-            for i in range(0, len(video_ids), YOUTUBE_PAGE_SIZE):
-                batch = video_ids[i : i + YOUTUBE_PAGE_SIZE]
-                response = (
-                    self.youtube_service.videos()
-                    .list(part="snippet,statistics", id=",".join(batch))
-                    .execute()
-                )
-                videos.extend(_to_remote_video(item) for item in response["items"])
-            return videos
-        except HttpError as e:
-            raise UploaderError(
-                f"Failed to list playlist {playlist_id}: {e.reason}",
-                status=self._parse_http_error(e),
-            ) from e
-
-    def _require_service(self) -> None:
-        """Raise UploaderError if the API client could not be built."""
-        if self.youtube_service is None:
-            raise UploaderError(
-                "YouTube service not initialized",
-                status=UploadStatus.AUTH_ERROR,
-            )
-
-    def _list_playlist_video_ids(self, playlist_id: str) -> List[str]:
-        """Video ids of a playlist, following the pages."""
-        video_ids: List[str] = []
-        page_token: Optional[str] = None
-        while True:
-            response = (
-                self.youtube_service.playlistItems()
-                .list(
-                    part="contentDetails",
-                    playlistId=playlist_id,
-                    maxResults=YOUTUBE_PAGE_SIZE,
-                    pageToken=page_token,
-                )
-                .execute()
-            )
-            video_ids.extend(
-                item["contentDetails"]["videoId"] for item in response["items"]
-            )
-            page_token = response.get("nextPageToken")
-            if not page_token:
-                return video_ids
-
-    def delete_video(self, video_id: str) -> None:
-        """Delete a video from YouTube (costs 50 quota units)."""
-        self._require_service()
-        try:
-            self.youtube_service.videos().delete(id=video_id).execute()
-        except HttpError as e:
-            raise UploaderError(
-                f"Failed to delete video {video_id}: {e.reason}",
-                status=self._parse_http_error(e),
-            ) from e
-
     def _parse_http_error(self, error: HttpError) -> UploadStatus:
         """
         Parse HTTP error to determine appropriate status code.
@@ -512,22 +439,3 @@ class YouTubeUploader(UploaderInterface):
         # YouTube doesn't expose quota info via API
         # Would need to track usage manually or use Cloud Console
         return None
-
-
-def _to_remote_video(item: Dict[str, Any]) -> RemoteVideo:
-    """
-    Turn one videos.list item into a RemoteVideo.
-
-    WHY like_count may be None: when the owner hides the like count, the
-    API leaves "likeCount" out. Unknown is not zero, so the cleanup keeps
-    such a video.
-    """
-    likes = item.get("statistics", {}).get("likeCount")
-    # publishedAt looks like "2026-12-03T15:42:14Z" (UTC)
-    published = item["snippet"]["publishedAt"].replace("Z", "+00:00")
-    return RemoteVideo(
-        video_id=item["id"],
-        title=item["snippet"]["title"],
-        published_at=datetime.fromisoformat(published),
-        like_count=int(likes) if likes is not None else None,
-    )

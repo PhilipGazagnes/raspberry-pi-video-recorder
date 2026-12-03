@@ -63,9 +63,6 @@ VIDEO_FPS=30
 
 # Longest recording session in seconds (optional, default 10800 = 3 h)
 # MAX_SESSION_DURATION=10800
-
-# YouTube cleanup: true (default) only logs, false deletes (see README)
-# YOUTUBE_CLEANUP_DRY_RUN=true
 ```
 
 If the camera does not offer the configured size, the driver silently picks another

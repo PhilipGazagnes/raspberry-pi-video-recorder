@@ -35,10 +35,6 @@ In the background:
 - **Network**: checked every 30 s; the white LED is on when the internet is up.
 - **Cleanup**: every hour, uploaded videos older than 7 days (or beyond the 20 most
   recent) are deleted from the Pi.
-- **YouTube cleanup**: once a day, videos in `YOUTUBE_PLAYLIST_ID` (all of them,
-  hand uploads included) published more than 7 days ago with no like are deleted
-  from YouTube, at most 20 per day (API quota). Liked videos are kept forever.
-  Ships in dry run: it only logs.
 - **Recovery**: at start, any chunk left unsaved (crash, power loss) is saved;
   a cut-off chunk fails validation and goes to `corrupted/`.
 
@@ -107,9 +103,6 @@ python scripts/remote_control.py start   # same thing
     offers (`v4l2-ctl -d /dev/video0 --list-formats-ext`), otherwise the driver
     silently picks another one. Default 1920x1080 at 30 fps.
   - `MAX_SESSION_DURATION`: longest session in seconds, default 10800 (3 h).
-  - `YOUTUBE_CLEANUP_DRY_RUN`: `true` (default) only logs what the YouTube cleanup
-    would delete; `false` deletes. The other cleanup settings are in
-    `config/settings.py`.
 
 Main settings:
 
@@ -123,7 +116,6 @@ Main settings:
 | `MIN_FREE_SPACE_BYTES` | 5 GB | Below this, recording is refused (red LED) |
 | `DEFAULT_PRIVACY_STATUS` | `unlisted` | Privacy of uploaded videos |
 | `DEFAULT_VIDEO_TAGS`, `YOUTUBE_CATEGORY_ID` | | YouTube metadata |
-| `YOUTUBE_CLEANUP_ENABLED` / `_AFTER_DAYS` / `_DRY_RUN` | on / 7 / on | Once a day, delete playlist videos with 0 likes after N days (dry run only logs) |
 
 Video titles are the session's start day and time plus the chunk's part, for
 example `Lundi 10/02/2026 - 19:46 - partie 2` (part label:
