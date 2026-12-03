@@ -12,12 +12,13 @@ Tests cover:
 """
 
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
 
 # Import constants
-from recording.constants import RecordingState
+from recording.constants import CHUNK_LIST_NAME, RecordingState
 
 # Import controllers
 from recording.controllers.camera_manager import CameraManager
@@ -27,6 +28,7 @@ from recording.controllers.recording_session import RecordingSession
 from recording.factory import RecordingFactory, create_capture
 
 # Import implementations
+from recording.implementations.ffmpeg_capture import FFmpegCapture
 from recording.implementations.mock_capture import MockCapture
 
 # Import interfaces
@@ -82,7 +84,7 @@ class TestMockCapture:
 
     def test_start_capture(self, mock_capture, temp_output_dir):
         """MockCapture can start capturing"""
-        output_file = temp_output_dir / "test_video.mp4"
+        output_file = temp_output_dir / "session"
 
         result = mock_capture.start_capture(output_file, duration=10)
 
@@ -92,7 +94,7 @@ class TestMockCapture:
 
     def test_stop_capture(self, mock_capture, temp_output_dir):
         """MockCapture can stop capturing"""
-        output_file = temp_output_dir / "test_video.mp4"
+        output_file = temp_output_dir / "session"
 
         # Start then stop
         mock_capture.start_capture(output_file, duration=10)
@@ -102,19 +104,20 @@ class TestMockCapture:
         assert mock_capture.is_capturing() is False
         assert output_file.exists()
 
-    def test_capture_creates_file(self, mock_capture, temp_output_dir):
-        """MockCapture creates video file"""
-        output_file = temp_output_dir / "test_video.mp4"
+    def test_capture_creates_chunk(self, mock_capture, temp_output_dir):
+        """MockCapture writes one chunk per capture (fast mode)"""
+        session_dir = temp_output_dir / "session"
 
-        mock_capture.start_capture(output_file, duration=10)
+        mock_capture.start_capture(session_dir, duration=10)
         mock_capture.stop_capture()
 
-        assert output_file.exists()
-        assert output_file.stat().st_size > 0
+        chunks = mock_capture.get_completed_chunks()
+        assert chunks == [session_dir / "session_part001.mp4"]
+        assert chunks[0].stat().st_size > 0
 
     def test_get_capture_duration(self, mock_capture, temp_output_dir):
         """MockCapture tracks duration"""
-        output_file = temp_output_dir / "test_video.mp4"
+        output_file = temp_output_dir / "session"
 
         mock_capture.start_capture(output_file, duration=10)
 
@@ -126,7 +129,7 @@ class TestMockCapture:
 
     def test_check_health(self, mock_capture, temp_output_dir):
         """MockCapture health check works"""
-        output_file = temp_output_dir / "test_video.mp4"
+        output_file = temp_output_dir / "session"
 
         # Start capture
         mock_capture.start_capture(output_file, duration=10)
@@ -160,7 +163,7 @@ class TestMockCapture:
 
     def test_simulate_start_failure(self, mock_capture, temp_output_dir):
         """MockCapture can simulate start failure"""
-        output_file = temp_output_dir / "test_video.mp4"
+        output_file = temp_output_dir / "session"
 
         # Configure to fail
         mock_capture.simulate_start_failure()
@@ -171,7 +174,7 @@ class TestMockCapture:
 
     def test_reset_test_config(self, mock_capture, temp_output_dir):
         """MockCapture can reset test configuration"""
-        output_file = temp_output_dir / "test_video.mp4"
+        output_file = temp_output_dir / "session"
 
         # Configure to fail
         mock_capture.simulate_start_failure()
@@ -205,7 +208,7 @@ class TestCameraManager:
 
     def test_start_recording(self, camera_manager, temp_output_dir):
         """CameraManager can start recording"""
-        output_file = temp_output_dir / "test_video.mp4"
+        output_file = temp_output_dir / "session"
 
         result = camera_manager.start_recording(output_file, duration=600)
 
@@ -214,7 +217,7 @@ class TestCameraManager:
 
     def test_stop_recording(self, camera_manager, temp_output_dir):
         """CameraManager can stop recording"""
-        output_file = temp_output_dir / "test_video.mp4"
+        output_file = temp_output_dir / "session"
 
         # Start then stop
         camera_manager.start_recording(output_file, duration=600)
@@ -225,7 +228,7 @@ class TestCameraManager:
 
     def test_get_status(self, camera_manager, temp_output_dir):
         """CameraManager provides status"""
-        output_file = temp_output_dir / "test_video.mp4"
+        output_file = temp_output_dir / "session"
 
         camera_manager.start_recording(output_file, duration=600)
 
@@ -237,7 +240,7 @@ class TestCameraManager:
 
     def test_check_health(self, camera_manager, temp_output_dir):
         """CameraManager health check works"""
-        output_file = temp_output_dir / "test_video.mp4"
+        output_file = temp_output_dir / "session"
 
         camera_manager.start_recording(output_file, duration=600)
 
@@ -266,7 +269,7 @@ class TestRecordingSession:
     def test_start_session(self, camera_manager, temp_output_dir):
         """RecordingSession can start"""
         session = RecordingSession(camera_manager)
-        output_file = temp_output_dir / "test_video.mp4"
+        output_file = temp_output_dir / "session"
 
         result = session.start(output_file, duration=600)
 
@@ -276,7 +279,7 @@ class TestRecordingSession:
     def test_stop_session(self, camera_manager, temp_output_dir):
         """RecordingSession can stop"""
         session = RecordingSession(camera_manager)
-        output_file = temp_output_dir / "test_video.mp4"
+        output_file = temp_output_dir / "session"
 
         # Start then stop
         session.start(output_file, duration=600)
@@ -289,7 +292,7 @@ class TestRecordingSession:
     def test_callbacks(self, camera_manager, temp_output_dir):
         """RecordingSession callbacks are triggered"""
         session = RecordingSession(camera_manager)
-        output_file = temp_output_dir / "test_video.mp4"
+        output_file = temp_output_dir / "session"
 
         # Track callback invocations
         callbacks_called = {"start": False, "complete": False}
@@ -315,7 +318,7 @@ class TestRecordingSession:
     def test_get_status(self, camera_manager, temp_output_dir):
         """RecordingSession provides status information"""
         session = RecordingSession(camera_manager)
-        output_file = temp_output_dir / "test_video.mp4"
+        output_file = temp_output_dir / "session"
 
         session.start(output_file, duration=600)
 
@@ -326,6 +329,93 @@ class TestRecordingSession:
         assert "elapsed_time" in status
         assert "remaining_time" in status
         assert status["state"] == RecordingState.RECORDING.value
+
+
+# =============================================================================
+# CHUNK TESTS
+# =============================================================================
+
+
+class TestChunks:
+    """A session is cut into chunks; each is reported once, in order"""
+
+    def test_mock_closes_chunks_over_time(self, temp_output_dir):
+        """With real timing, a chunk closes every chunk_duration"""
+        capture = MockCapture(simulate_timing=True, chunk_duration=0.3)
+        session_dir = temp_output_dir / "session"
+
+        capture.start_capture(session_dir)
+        time.sleep(0.75)  # chunks close at 0.3 s and 0.6 s
+        closed_while_recording = capture.get_completed_chunks()
+        capture.stop_capture()
+
+        assert len(closed_while_recording) == 2
+        chunks = capture.get_completed_chunks()
+        assert [c.name for c in chunks] == [
+            "session_part001.mp4",
+            "session_part002.mp4",
+            "session_part003.mp4",  # the partial chunk closed by stop
+        ]
+
+    def test_ffmpeg_reads_chunk_list(self, temp_output_dir):
+        """FFmpegCapture lists the chunks FFmpeg wrote to its CSV"""
+        session_dir = temp_output_dir / "session"
+        session_dir.mkdir()
+        (session_dir / CHUNK_LIST_NAME).write_text(
+            "session_part001.mp4,0.000000,600.000000\n"
+            "session_part002.mp4,600.000000,900.500000\n",
+        )
+        capture = FFmpegCapture()
+        capture._output_dir = session_dir  # as after start_capture()
+
+        assert capture.get_completed_chunks() == [
+            session_dir / "session_part001.mp4",
+            session_dir / "session_part002.mp4",
+        ]
+
+    def test_ffmpeg_no_chunks_before_first_close(self, temp_output_dir):
+        """No chunk list yet (first chunk still open): no chunks"""
+        capture = FFmpegCapture()
+        assert capture.get_completed_chunks() == []
+        capture._output_dir = temp_output_dir
+        assert capture.get_completed_chunks() == []
+
+    def test_session_reports_each_chunk_once(self, temp_output_dir):
+        """on_chunk_complete fires once per chunk, the last one on stop"""
+        capture = MockCapture(simulate_timing=True, chunk_duration=0.3)
+        session = RecordingSession(CameraManager(capture=capture))
+        reported = []
+        session.on_chunk_complete = reported.append
+
+        session.start(temp_output_dir / "session", duration=60)
+        time.sleep(0.75)  # chunks close at 0.3 s and 0.6 s
+        assert len(reported) == 2  # reported while recording
+        session.stop()
+        session.cleanup()
+
+        assert [c.name for c in reported] == [
+            "session_part001.mp4",
+            "session_part002.mp4",
+            "session_part003.mp4",
+        ]
+
+    def test_auto_stop_reports_last_chunk_before_complete(self, temp_output_dir):
+        """At the duration limit, the last chunk is reported, then complete"""
+        capture = MockCapture(simulate_timing=True, chunk_duration=0.2)
+        session = RecordingSession(CameraManager(capture=capture))
+        events = []
+        session.on_chunk_complete = lambda chunk: events.append(chunk.name)
+        session.on_complete = lambda: events.append("complete")
+
+        session.start(temp_output_dir / "session", duration=0.5)
+        time.sleep(1.0)
+        session.cleanup()
+
+        assert events[-1] == "complete"
+        chunk_events = events[:-1]
+        assert len(chunk_events) >= 3
+        assert chunk_events == sorted(set(chunk_events))  # once each, in order
+        assert session.state == RecordingState.IDLE
 
 
 # =============================================================================
@@ -375,7 +465,7 @@ class TestIntegration:
         session = RecordingSession(camera)
 
         # Start recording
-        output_file = temp_output_dir / "recording.mp4"
+        output_file = temp_output_dir / "session"
         result = session.start(output_file, duration=600)
 
         assert result is True
@@ -398,7 +488,7 @@ class TestIntegration:
         camera = CameraManager(capture=mock_capture)
         session = RecordingSession(camera)
 
-        output_file = temp_output_dir / "recording.mp4"
+        output_file = temp_output_dir / "session"
         result = session.start(output_file, duration=600)
 
         assert result is True

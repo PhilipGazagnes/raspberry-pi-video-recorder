@@ -37,6 +37,7 @@ import logging
 import logging.handlers
 import os
 import queue
+import shutil
 import signal
 import sys
 import threading
@@ -62,7 +63,12 @@ from config.settings import (
 )
 from core.network import check_internet_connectivity
 from hardware import ButtonController, LEDController, LEDPattern
-from recording import CameraManager, RecordingSession, generate_filename
+from recording import (
+    CameraManager,
+    RecordingSession,
+    RecordingState,
+    generate_filename,
+)
 from storage import StorageController, VideoFile
 from upload import UploadController
 
@@ -117,8 +123,8 @@ class RecorderService:
 
         # Recording session tracking
         self.current_session: Optional[RecordingSession] = None
-        self.current_output_file: Optional[Path] = None
-        self.session_start_time: Optional[float] = None
+        self.current_session_dir: Optional[Path] = None
+        self.chunk_save_failed = False  # set if a chunk could not be saved
 
         # Upload queue management
         self.upload_queue: queue.Queue = queue.Queue()
@@ -203,24 +209,29 @@ class RecorderService:
 
     def _recover_unsaved_recordings(self):
         """
-        Save any file left in the recording work folder.
+        Save any chunk left in the recording work folder.
 
         WHY at startup?
-        Context: FFmpeg writes into the work folder, and storage moves the
-          file to pending/ when it is saved. A file still there means the
-          service stopped mid-recording (crash, power loss) or the save
-          failed. Saving it now gives it a DB row so it gets uploaded;
-          a cut-off file fails validation and goes to corrupted/.
+        Context: FFmpeg writes chunks into a session folder under the work
+          folder, and each one is moved to pending/ when it is saved. A
+          chunk still there means the service stopped mid-recording (crash,
+          power loss) or its save failed. Saving it now gives it a DB row so
+          it gets uploaded; a broken file fails validation and goes to
+          corrupted/.
         """
         recording_dir = STORAGE_BASE_PATH / DIR_RECORDING
         if not recording_dir.is_dir():
             return
 
-        for leftover in sorted(recording_dir.glob("*.mp4")):
-            self.logger.warning(f"Recovering unsaved recording: {leftover.name}")
+        for leftover in sorted(recording_dir.glob("*/*.mp4")):
+            self.logger.warning(f"Recovering unsaved chunk: {leftover.name}")
             video = self.storage.save_recording(video_path=leftover)
             if video is None:
                 self.logger.error(f"Could not recover {leftover.name}")
+
+        for session_dir in recording_dir.iterdir():
+            if session_dir.is_dir():
+                self._remove_session_dir(session_dir)
 
     def _update_loop(self):
         """
@@ -242,9 +253,14 @@ class RecorderService:
 
         # If recording, check session health
         if self.state == SystemState.RECORDING and self.current_session:
-            # RecordingSession handles its own timing and auto-stop
-            # We just need to check if camera is still healthy
-            if not self.camera.is_recording():
+            # RecordingSession handles its own timing and auto-stop.
+            # WHY also check the session's state?
+            # Context: on auto-stop the session stops the camera, then saves
+            #   the last chunk, then tells us. In between, the camera is off
+            #   but nothing is wrong. Only a camera that stops while the
+            #   session still records is a crash.
+            session_recording = self.current_session.state == RecordingState.RECORDING
+            if session_recording and not self.camera.is_recording():
                 self.logger.error("Camera stopped unexpectedly!")
                 self._handle_recording_error("Camera stopped unexpectedly")
 
@@ -515,7 +531,7 @@ class RecorderService:
 
         Steps:
         1. Check storage space
-        2. Generate output filename
+        2. Create the session folder for the chunks
         3. Create recording session
         4. Start camera
         5. Transition to RECORDING state
@@ -534,21 +550,24 @@ class RecorderService:
             self._transition_to_error("Camera not available")
             return
 
-        # FFmpeg writes to a work folder; storage moves the finished file
-        # to pending/ (filename has a timestamp with milliseconds)
+        # FFmpeg writes the chunks into a session folder in the work folder;
+        # each closed chunk is moved to pending/ by storage. The folder name
+        # is a timestamp with milliseconds, so it is unique.
         recording_dir = STORAGE_BASE_PATH / DIR_RECORDING
-        recording_dir.mkdir(parents=True, exist_ok=True)
-        self.current_output_file = generate_filename(recording_dir, extension="mp4")
+        session_dir = generate_filename(recording_dir, extension="mp4").with_suffix("")
+        self.current_session_dir = session_dir
+        self.chunk_save_failed = False
 
         # Create recording session
         self.current_session = RecordingSession(camera_manager=self.camera)
 
         # Setup session callbacks
+        self.current_session.on_chunk_complete = self._save_chunk
         self.current_session.on_complete = self._handle_recording_complete
 
         # Start recording
         success = self.current_session.start(
-            output_file=self.current_output_file,
+            output_dir=session_dir,
             duration=MAX_SESSION_DURATION,
         )
 
@@ -556,14 +575,39 @@ class RecorderService:
             self.logger.error("Failed to start recording session")
             self._transition_to_error("Failed to start recording")
             self.current_session = None
-            self.current_output_file = None
+            self.current_session_dir = None
             return
 
         # Success - transition to RECORDING
-        self.session_start_time = time.time()
         self._transition_to_recording()
 
-        self.logger.info(f"Recording started: {self.current_output_file.name}")
+        self.logger.info(f"Recording started: {session_dir.name}")
+
+    def _save_chunk(self, chunk: Path):
+        """
+        Save a closed chunk to storage; the upload worker then uploads it.
+
+        Called by RecordingSession for each chunk, while recording goes on
+        (the last chunk is saved when the recording stops).
+        """
+        video = self.storage.save_recording(video_path=chunk)
+        if video is None:
+            self.chunk_save_failed = True
+            self.logger.error(f"Failed to save chunk: {chunk.name}")
+            return
+        self.logger.info(f"Chunk saved to storage: {video.filename}")
+
+    def _remove_session_dir(self, session_dir: Path):
+        """
+        Delete a session folder once all its chunks are saved.
+
+        Only FFmpeg's chunk list and log are left in it then. A folder that
+        still holds a chunk (its save failed) is kept for the next start.
+        """
+        if any(session_dir.glob("*.mp4")):
+            self.logger.warning(f"Keeping {session_dir.name}: unsaved chunks left")
+            return
+        shutil.rmtree(session_dir, ignore_errors=True)
 
     def _stop_recording(self):
         """
@@ -571,10 +615,9 @@ class RecorderService:
 
         Steps:
         1. Transition to PROCESSING (orange LED)
-        2. Stop recording session
-        3. Save to storage (2-3 seconds)
-        4. Queue upload in background
-        5. Transition to READY immediately
+        2. Stop recording session (the last chunk is saved by _save_chunk)
+        3. Remove the session folder
+        4. Transition to READY immediately (uploads go on in the background)
         """
         if not self.current_session:
             self.logger.warning("No active session to stop")
@@ -584,15 +627,13 @@ class RecorderService:
 
         # Save references before clearing (prevent race condition)
         session = self.current_session
-        output_file = self.current_output_file
-        start_time = self.session_start_time
+        session_dir = self.current_session_dir
 
         # Clear session references IMMEDIATELY to prevent double-stop
         # This must happen BEFORE stopping the session to prevent
         # the on_complete callback from re-entering this function
         self.current_session = None
-        self.current_output_file = None
-        self.session_start_time = None
+        self.current_session_dir = None
 
         # Transition to PROCESSING first (orange LED while saving)
         self._transition_to_processing()
@@ -605,24 +646,11 @@ class RecorderService:
         session.stop()
         session.cleanup()  # Clean up monitoring thread and resources
 
-        # Calculate recording duration
-        duration = time.time() - start_time if start_time else 0
+        if session_dir:
+            self._remove_session_dir(session_dir)
 
-        # Save to storage (this takes 2-3 seconds)
-        try:
-            video = self.storage.save_recording(
-                video_path=output_file,
-                duration_seconds=int(duration),
-            )
-            self.logger.info(f"Recording saved to storage: {video.filename}")
-
-            # Upload will be picked up automatically by the upload worker
-            # which checks storage.get_pending_uploads() continuously
-            # No need to queue here - prevents double upload attempts
-
-        except Exception as e:
-            self.logger.error(f"Failed to save recording: {e}")
-            self._transition_to_error(f"Storage error: {e}")
+        if self.chunk_save_failed:
+            self._transition_to_error("Storage error: a chunk could not be saved")
             return
 
         # Immediately back to READY (green LED)
@@ -654,9 +682,10 @@ class RecorderService:
             self.current_session.cleanup()  # Clean up monitoring thread
             self.current_session = None
 
-        # Clean up
-        self.current_output_file = None
-        self.session_start_time = None
+        # Clean up (chunks already closed were saved by _save_chunk)
+        if self.current_session_dir:
+            self._remove_session_dir(self.current_session_dir)
+        self.current_session_dir = None
 
         # Transition to error state
         self._transition_to_error(error_message)

@@ -12,7 +12,7 @@ SOLID Principles:
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from config.settings import DEFAULT_CAMERA_DEVICE
 from recording.factory import create_capture
@@ -35,7 +35,7 @@ class CameraManager:
     Usage:
         camera = CameraManager()
         if camera.is_ready():
-            camera.start_recording(Path("video.mp4"), duration=600)
+            camera.start_recording(Path("recording/session"), duration=600)
             # ... recording happens ...
             camera.stop_recording()
         camera.cleanup()
@@ -56,14 +56,14 @@ class CameraManager:
         Example:
             # Using context manager (recommended)
             with CameraManager() as camera:
-                camera.start_recording(Path("video.mp4"))
+                camera.start_recording(Path("recording/session"))
                 # ... recording happens ...
             # Cleanup guaranteed even if exception occurs
 
             # Using explicit cleanup (legacy)
             camera = CameraManager()
             try:
-                camera.start_recording(Path("video.mp4"))
+                camera.start_recording(Path("recording/session"))
             finally:
                 camera.cleanup()
         """
@@ -98,7 +98,7 @@ class CameraManager:
 
         Example:
             if camera.is_ready():
-                camera.start_recording(output_file)
+                camera.start_recording(output_dir)
         """
         # Check capture is available
         if not self.capture.is_available():
@@ -114,14 +114,14 @@ class CameraManager:
 
     def start_recording(
         self,
-        output_file: Path,
+        output_dir: Path,
         duration: Optional[float] = None,
     ) -> bool:
         """
-        Start recording video.
+        Start recording video as chunks.
 
         Args:
-            output_file: Path where video will be saved
+            output_dir: Session folder where chunks will be written
             duration: Optional max duration in seconds
 
         Returns:
@@ -130,7 +130,7 @@ class CameraManager:
 
         Example:
             success = camera.start_recording(
-                Path("/recordings/video.mp4"),
+                Path("/recordings/session"),
                 duration=600
             )
             if not success:
@@ -144,11 +144,11 @@ class CameraManager:
 
         try:
             # Start capture
-            success = self.capture.start_capture(output_file, duration)
+            success = self.capture.start_capture(output_dir, duration)
 
             if success:
                 self.logger.info(
-                    f"Recording started: {output_file.name} "
+                    f"Recording started: {output_dir.name} "
                     f"(duration: {duration or 'unlimited'}s)",
                 )
                 # Reset health monitoring
@@ -219,6 +219,19 @@ class CameraManager:
             print(f"Recorded {duration:.1f} seconds")
         """
         return self.capture.get_capture_duration()
+
+    def get_completed_chunks(self) -> List[Path]:
+        """
+        Get the chunks closed so far (complete, ready to save).
+
+        Returns:
+            Chunk paths in recording order, or an empty list on error
+        """
+        try:
+            return self.capture.get_completed_chunks()
+        except Exception as e:
+            self.logger.error(f"Error reading completed chunks: {e}")
+            return []
 
     def get_output_file(self) -> Optional[Path]:
         """
@@ -382,7 +395,7 @@ class CameraManager:
 
         Usage:
             with CameraManager() as camera:
-                camera.start_recording(Path("video.mp4"))
+                camera.start_recording(Path("recording/session"))
         """
         return self
 

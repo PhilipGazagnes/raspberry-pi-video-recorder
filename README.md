@@ -1,8 +1,9 @@
 # Raspberry Pi Video Recorder
 
 A generic, production-ready video recorder for the Raspberry Pi. Press a button to
-start recording, press it again to stop. Each video is uploaded to YouTube in the
-background while the next one can already be recorded. LEDs show the status; the
+start recording, press it again to stop. The video is cut into 10-minute chunks
+with no gap between them; each chunk is uploaded to YouTube in the background as
+soon as it is closed, even while recording goes on. LEDs show the status; the
 system makes no sound.
 
 Nothing in the code is tied to one use case: durations, pins, paths and upload
@@ -19,8 +20,8 @@ BOOTING → READY → RECORDING → PROCESSING → READY
 - **READY** (green steady): press the button to start recording.
 - **RECORDING** (green blinking): press to stop. Recording also stops on its own
   after `MAX_SESSION_DURATION` (3 hours).
-- **PROCESSING** (orange, 2-3 s): the video is moved into storage, then the system
-  is READY again. Presses are ignored.
+- **PROCESSING** (orange, 2-3 s): the last chunk is closed and moved into storage,
+  then the system is READY again. Presses are ignored.
 - **ERROR** (red): disk full, camera missing or save failed. Press to retry the
   checks.
 
@@ -34,15 +35,16 @@ In the background:
 - **Network**: checked every 30 s; the white LED is on when the internet is up.
 - **Cleanup**: every hour, uploaded videos older than 7 days (or beyond the 20 most
   recent) are deleted from the Pi.
-- **Recovery**: at start, any recording left unsaved (crash, power loss) is saved;
-  a cut-off file fails validation and goes to `corrupted/`.
+- **Recovery**: at start, any chunk left unsaved (crash, power loss) is saved;
+  a cut-off chunk fails validation and goes to `corrupted/`.
 
 ### Files on disk
 
 ```
 temp_videos/
-├── recording/         # FFmpeg writes the recording in progress here
-├── pending/           # finished videos waiting for upload
+├── recording/         # one folder per session in progress: its open chunk,
+│                      #   chunks.csv (closed chunks) and ffmpeg.log
+├── pending/           # closed chunks waiting for upload
 ├── uploaded/          # uploaded, deleted by the cleanup
 ├── failed/            # upload failed
 ├── corrupted/         # failed validation
@@ -107,7 +109,7 @@ Main settings:
 | Setting | Default | Meaning |
 |---|---|---|
 | `MAX_SESSION_DURATION` (`.env`) | 10800 | Auto-stop after this many seconds |
-| `CHUNK_DURATION` | 600 | Length of each chunk of a session (chunked recording is being built) |
+| `CHUNK_DURATION` | 600 | Length of each chunk of a session, in seconds |
 | `BUTTON_LONG_PRESS_DURATION` | 1.0 | Hold time (s) reported as a long press |
 | `UPLOADED_RETENTION_DAYS` / `MAX_UPLOADED_VIDEOS` | 7 / 20 | Cleanup of uploaded videos |
 | `MAX_UPLOAD_RETRIES` / `RETRY_DELAY_SECONDS` | 2 / 300 | Upload retries |

@@ -15,7 +15,7 @@ Why an interface?
 
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 
 class VideoCaptureInterface(ABC):
@@ -29,17 +29,21 @@ class VideoCaptureInterface(ABC):
     @abstractmethod
     def start_capture(
         self,
-        output_file: Path,
+        output_dir: Path,
         duration: Optional[float] = None,
     ) -> bool:
         """
-        Start capturing video to file.
+        Start capturing video as consecutive chunks.
 
         This should be NON-BLOCKING - returns immediately after starting.
         Video capture happens in background process/thread.
 
+        Chunks are written into output_dir, named
+        "<output_dir name>_part001.mp4", "..._part002.mp4", and so on,
+        each CHUNK_DURATION seconds long (the last one may be shorter).
+
         Args:
-            output_file: Path where video file will be saved
+            output_dir: Folder for this session's chunks (created if missing)
             duration: Optional max duration in seconds (None = infinite)
 
         Returns:
@@ -49,7 +53,7 @@ class VideoCaptureInterface(ABC):
             CaptureError: If camera not available or other critical error
 
         Example:
-            capture.start_capture(Path("video.mp4"), duration=600)
+            capture.start_capture(Path("recording/session_1"), duration=10800)
         """
 
     @abstractmethod
@@ -57,7 +61,8 @@ class VideoCaptureInterface(ABC):
         """
         Stop current video capture.
 
-        Should wait for capture process to finish cleanly (finalize file).
+        Should wait for capture process to finish cleanly, so the last
+        (partial) chunk is complete and listed by get_completed_chunks().
         This may block briefly while file is being closed.
 
         Returns:
@@ -91,6 +96,23 @@ class VideoCaptureInterface(ABC):
         Example:
             duration = capture.get_capture_duration()
             print(f"Recorded {duration:.1f} seconds")
+        """
+
+    @abstractmethod
+    def get_completed_chunks(self) -> List[Path]:
+        """
+        Get the chunks closed so far in the current (or last) capture.
+
+        A listed chunk is complete and will not change. After
+        stop_capture() the list includes the last chunk. It is reset by
+        the next start_capture().
+
+        Returns:
+            Chunk paths in recording order (empty list if none yet)
+
+        Example:
+            for chunk in capture.get_completed_chunks():
+                print(f"Ready to upload: {chunk.name}")
         """
 
     @abstractmethod
