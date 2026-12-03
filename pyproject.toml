@@ -169,7 +169,6 @@ ignore = [
 "core/state_machine.py" = ["ARG002"]
 "hardware/controllers/button_controller.py" = ["ARG002"]
 "hardware/factory.py" = ["S110"]
-"hardware/implementations/pyttsx3_tts.py" = ["S110", "E722"]
 "recording/factory.py" = ["S110"]
 "recording/implementations/ffmpeg_capture.py" = ["E722", "S110"]
 "recording/implementations/mock_capture.py" = ["PTH123"]
@@ -243,7 +242,6 @@ strict_equality = true
 [[tool.mypy.overrides]]
 module = [
     "RPi.*",
-    "pyttsx3.*",
     "googleapiclient.*",
     "google_auth_oauthlib.*",
     "google.oauth2.*",
@@ -268,10 +266,3 @@ module = [
     "upload.implementations.*",
 ]
 disable_error_code = ["union-attr", "attr-defined"]
-
-# Ignore type errors in mock implementations (test code)
-[[tool.mypy.overrides]]
-module = [
-    "hardware.implementations.mock_tts",
-]
-disable_error_code = ["operator"]

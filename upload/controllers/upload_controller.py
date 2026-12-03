@@ -4,7 +4,7 @@ Upload Controller
 High-level coordinator for video uploads.
 Simplifies upload operations for the main service.
 
-This follows the same pattern as hardware/controllers/audio_controller.py
+This follows the same pattern as hardware/controllers/led_controller.py
 - Clean, simple API for main service
 - Handles all upload complexity internally
 - Proper error handling and logging

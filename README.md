@@ -33,7 +33,7 @@ Single-camera video recording system with hardware button control. Users press a
 - Python 3.8 or higher
 - Raspberry Pi (tested on Pi 5)
 - USB webcam (1080p recommended)
-- Optional: GPIO hardware (button, LEDs, speaker)
+- Optional: GPIO hardware (button, LEDs)
 
 ### Installation
 
@@ -112,7 +112,6 @@ cd raspberry-pi-video-recorder
 
 **Hardware:**
 - GPIO pin assignments (button, LEDs)
-- Audio/TTS settings (rate, volume, speaker device)
 
 **Recording:**
 - Video resolution, FPS, codec settings
@@ -186,8 +185,7 @@ This system is intentionally **generic** - no hardcoded business logic. To adapt
 
 1. **Change video titles**: Edit `SESSION_TITLE_PREFIX` in `config/settings.py`
 2. **Customize tags**: Modify `DEFAULT_VIDEO_TAGS` for your domain
-3. **Adjust voice prompts**: Edit `AUDIO_MESSAGE_TEXTS` in `hardware/constants.py`
-4. **Configure retention**: Set `UPLOADED_RETENTION_DAYS` based on your needs
+3. **Configure retention**: Set `UPLOADED_RETENTION_DAYS` based on your needs
 
 ### Example Use Cases:
 - **Sports Training**: "Training Session 2025-01-15 14:30"
@@ -271,12 +269,6 @@ The project includes VS Code settings that will:
 - Interrupt-based, non-blocking operation
 - Simulation mode for development without GPIO
 
-**Audio Controller (`hardware/audio_controller.py`)**
-- Text-to-Speech (TTS) voice prompts
-- Non-blocking audio playbook
-- Predefined message library
-- USB speaker support
-
 #### Recording System
 
 **Camera Manager (`recording/camera_manager.py`)**
@@ -309,7 +301,6 @@ The project includes VS Code settings that will:
 - **Controller**: Raspberry Pi 5 (8GB)
 - **Camera**: USB webcam (1080p)
 - **Interface**: Push button + 3-LED dashboard (Green/Orange/Red)
-- **Audio**: USB mini speaker for voice prompts
 - **Connectivity**: Ethernet primary, WiFi backup
 
 ## GPIO Pin Configuration

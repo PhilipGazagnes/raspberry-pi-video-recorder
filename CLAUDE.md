@@ -236,7 +236,7 @@ Before creating/modifying modules:
 ```
 config/     # All settings
 core/       # State machine, events
-hardware/   # GPIO, button, LED, audio
+hardware/   # GPIO, button, LED
 recording/  # Camera, sessions
 upload/     # YouTube API
 storage/    # File management

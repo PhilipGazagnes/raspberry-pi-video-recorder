@@ -2,13 +2,10 @@
 """
 Quick Check Script - Real Scenario Test
 
-Tests the complete video recording, storage, and upload workflow with:
-1. Audio feedback ("recording started")
-2. 2-second video capture from built-in camera
-3. Audio feedback ("recording ended")
-4. Storage in local directory
-5. Upload to YouTube
-6. Audio feedback ("upload successful")
+Tests the complete video recording, storage, and upload workflow:
+1. Short video capture from the camera
+2. Storage in local directory
+3. Upload to YouTube
 
 All configuration at the top for easy override.
 
@@ -28,7 +25,6 @@ from pathlib import Path
 # Add parent directory to path to allow imports (MUST be before other imports)
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from hardware.factory import HardwareFactory
 from recording.controllers.camera_manager import CameraManager
 from recording.controllers.recording_session import RecordingSession
 from recording.factory import RecordingFactory
@@ -52,7 +48,7 @@ USE_BUILTIN_CAMERA = False  # Record from built-in camera (macOS/Linux with came
 STORAGE_BASE_PATH = Path(__file__).parent.parent / "temp_videos"
 METADATA_DB_PATH = Path(__file__).parent.parent / "temp_videos"
 
-# Audio Feedback Messages
+# Progress Messages (logged)
 MESSAGE_RECORDING_START = "Recording started"
 MESSAGE_RECORDING_END = "Recording ended"
 MESSAGE_UPLOAD_START = "Starting upload"
@@ -60,8 +56,6 @@ MESSAGE_UPLOAD_SUCCESS = "Upload successful"
 MESSAGE_UPLOAD_FAILED = "Upload failed"
 
 # Mode Selection (auto, real, mock)
-# Override with environment: HARDWARE_MODE=mock python scripts/quick_check.py
-HARDWARE_MODE = "auto"  # auto, real, mock
 RECORDING_MODE = "auto"  # auto, real, mock - Use "real" to record actual video from camera (requires FFmpeg + camera)
 STORAGE_MODE = "mock"  # Use mock storage (doesn't require /home/pi directory)
 UPLOAD_MODE = "auto"  # auto, youtube, mock - Change to "mock" to simulate upload
@@ -96,19 +90,6 @@ logger = logging.getLogger(__name__)
 # =============================================================================
 
 
-def emit_feedback(audio, message: str) -> None:  # type: ignore[no-untyped-def,unused-ignore]
-    """Emit audio feedback message."""
-    logger.info(f"📢 {message}")
-    try:
-        # Try to speak the message (works with both AudioController and TTSInterface)
-        if hasattr(audio, "speak"):
-            audio.speak(message)
-        else:
-            logger.warning("Audio device doesn't support speak()")
-    except Exception as e:
-        logger.warning(f"Could not play audio: {e}")
-
-
 def quick_check() -> bool:
     """
     Run the complete quick check workflow.
@@ -127,21 +108,9 @@ def quick_check() -> bool:
     logger.info("=" * 70)
 
     # =========================================================================
-    # STEP 1: Initialize Hardware (Audio)
+    # STEP 1: Initialize Recording
     # =========================================================================
-    logger.info("\n[1/6] Initializing hardware...")
-    try:
-        hardware_factory = HardwareFactory()
-        audio = hardware_factory.create_tts(mode=HARDWARE_MODE)  # type: ignore[arg-type]
-        logger.info("✅ Audio controller initialized")
-    except Exception as e:
-        logger.error(f"❌ Failed to initialize audio: {e}")
-        return False
-
-    # =========================================================================
-    # STEP 2: Initialize Recording
-    # =========================================================================
-    logger.info("\n[2/6] Initializing recording...")
+    logger.info("\n[1/5] Initializing recording...")
     try:
         recording_factory = RecordingFactory()
         capture = recording_factory.create_capture(mode=RECORDING_MODE)  # type: ignore[arg-type]
@@ -166,9 +135,9 @@ def quick_check() -> bool:
         return False
 
     # =========================================================================
-    # STEP 3: Initialize Storage
+    # STEP 2: Initialize Storage
     # =========================================================================
-    logger.info("\n[3/6] Initializing storage...")
+    logger.info("\n[2/5] Initializing storage...")
     try:
         # Use StorageController with MockStorage for quick check
         # MockStorage simulates storage without requiring /home/pi directory
@@ -183,17 +152,17 @@ def quick_check() -> bool:
         return False
 
     # =========================================================================
-    # STEP 4: Recording Session
+    # STEP 3: Recording Session
     # =========================================================================
-    logger.info("\n[4/6] Recording video...")
+    logger.info("\n[3/5] Recording video...")
 
     # Generate filename with timestamp
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     video_path = STORAGE_BASE_PATH / f"quick_check_{timestamp}.mp4"
 
     try:
-        # Emit "recording started" feedback
-        emit_feedback(audio, MESSAGE_RECORDING_START)
+        # Log "recording started" progress
+        logger.info(f"📢 {MESSAGE_RECORDING_START}")
 
         # Try direct FFmpeg capture from built-in camera (works on macOS/Linux with camera)
         if use_builtin_camera:
@@ -273,8 +242,8 @@ def quick_check() -> bool:
             session.stop()
             session.cleanup()
 
-        # Emit "recording ended" feedback
-        emit_feedback(audio, MESSAGE_RECORDING_END)
+        # Log "recording ended" progress
+        logger.info(f"📢 {MESSAGE_RECORDING_END}")
 
         # Verify file exists
         if not video_path.exists():
@@ -291,9 +260,9 @@ def quick_check() -> bool:
         return False
 
     # =========================================================================
-    # STEP 5: Save to Storage
+    # STEP 4: Save to Storage
     # =========================================================================
-    logger.info("\n[5/6] Saving to storage...")
+    logger.info("\n[4/5] Saving to storage...")
 
     try:
         # Save recording to storage
@@ -318,13 +287,13 @@ def quick_check() -> bool:
         return False
 
     # =========================================================================
-    # STEP 6: Upload to YouTube
+    # STEP 5: Upload to YouTube
     # =========================================================================
-    logger.info("\n[6/6] Uploading to YouTube...")
+    logger.info("\n[5/5] Uploading to YouTube...")
 
     try:
-        # Emit "upload started" feedback
-        emit_feedback(audio, MESSAGE_UPLOAD_START)
+        # Log "upload started" progress
+        logger.info(f"📢 {MESSAGE_UPLOAD_START}")
 
         # Initialize upload
         uploader_factory = UploaderFactory()
@@ -355,8 +324,8 @@ def quick_check() -> bool:
             if success:
                 logger.info(f"✅ Upload successful: {youtube_url}")
 
-                # Emit "upload successful" feedback
-                emit_feedback(audio, MESSAGE_UPLOAD_SUCCESS)
+                # Log "upload successful" progress
+                logger.info(f"📢 {MESSAGE_UPLOAD_SUCCESS}")
 
                 # Optional cleanup: delete temp video file after successful upload
                 if not KEEP_VIDEO_AFTER_UPLOAD:
@@ -379,8 +348,8 @@ def quick_check() -> bool:
 
             logger.error(f"❌ Upload failed: {upload_result.error_message}")
 
-            # Emit "upload failed" feedback
-            emit_feedback(audio, MESSAGE_UPLOAD_FAILED)
+            # Log "upload failed" progress
+            logger.info(f"📢 {MESSAGE_UPLOAD_FAILED}")
 
             # Optional cleanup on failure
             if CLEANUP_ON_FAILURE:

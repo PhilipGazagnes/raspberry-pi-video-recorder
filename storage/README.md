@@ -217,23 +217,14 @@ def test_save_recording():
 ## Integration with Hardware Module
 
 ```python
-from hardware import AudioController, LEDController
-from hardware import AudioMessage, LEDPattern
+from hardware import LEDController, LEDPattern
 from storage import StorageController
 
-audio = AudioController()
 led = LEDController()
 storage = StorageController()
 
 # Wire up events
-storage.on_disk_full = lambda: (
-    audio.play_message(AudioMessage.MEMORY_FULL),
-    led.set_status(LEDPattern.ERROR)
-)
-
-storage.on_low_space = lambda bytes: (
-    audio.play_text(f"Warning: {bytes/(1024**3):.1f} GB free")
-)
+storage.on_disk_full = lambda: led.set_status(LEDPattern.ERROR)
 
 # Now storage automatically triggers hardware feedback!
 ```
