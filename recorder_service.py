@@ -20,7 +20,7 @@ State Flow:
 Button Logic (short and long presses do the same thing):
 - READY: Press = start recording
 - RECORDING: Press = stop
-- PROCESSING: Brief state while saving (2-3 seconds), button disabled
+- PROCESSING: Brief state while saving the last chunk, button disabled
 - ERROR: Press = attempt recovery
 
 Upload Queue:
@@ -512,9 +512,9 @@ class RecorderService:
         """
         Transition to PROCESSING state (saving to storage).
 
-        This is a BRIEF state (2-3 seconds) while:
-        - Stopping FFmpeg
-        - Moving file to storage
+        This is a BRIEF state (about a second, a few on a slow SD card):
+        - Stopping FFmpeg (closes the last chunk)
+        - Moving that chunk to storage
         - Saving metadata to database
         - Validating video
 
@@ -567,7 +567,7 @@ class RecorderService:
         elif self.state == SystemState.RECORDING:
             self._stop_recording()
         elif self.state == SystemState.PROCESSING:
-            # Must wait for storage save to complete (2-3 seconds)
+            # Must wait for the last chunk to be saved (about a second)
             self.logger.debug("Press ignored in PROCESSING state (busy)")
         elif self.state == SystemState.ERROR:
             self._attempt_recovery()
@@ -648,13 +648,14 @@ class RecorderService:
         Called by RecordingSession for each chunk, while recording goes on
         (the last chunk is saved when the recording stops).
         """
-        # WHY drop a tiny trailing chunk: a stop just after a chunk boundary
-        #   leaves a chunk of a second or less. It fails the minimum size
-        #   check and would turn a normal stop into an error, for a second
-        #   of video. A tiny first chunk is kept: it is the whole recording.
+        # WHY drop an empty trailing chunk: if a stop lands just past a
+        #   chunk boundary, FFmpeg may open a chunk with no frames. It fails
+        #   validation and would turn a normal stop into an error. (Stopping
+        #   0.5 s early makes this rare.) An empty first chunk is kept, so a
+        #   failed recording still shows as an error.
         is_first = chunk.stem.endswith("_part001")
         if not is_first and chunk.stat().st_size < MIN_VIDEO_SIZE_BYTES:
-            self.logger.info(f"Dropping tiny last chunk: {chunk.name}")
+            self.logger.info(f"Dropping empty last chunk: {chunk.name}")
             chunk.unlink()
             return
 

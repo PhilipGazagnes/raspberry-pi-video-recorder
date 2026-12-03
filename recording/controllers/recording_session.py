@@ -26,6 +26,15 @@ from recording.controllers.camera_manager import CameraManager
 # Camera backstop limit = session limit + this margin (see start())
 CAMERA_LIMIT_MARGIN_SECONDS = 30
 
+# WHY stop a little early: the session limit is usually a whole number of
+#   chunks (3 h = 18 x 10 min). Stopping exactly on the limit, polling and
+#   SIGTERM delays let FFmpeg pass the chunk boundary and open one more
+#   chunk of a few frames. Half a second early, the last chunk is complete.
+STOP_EARLY_SECONDS = 0.5
+
+# How often the monitor thread checks the camera's health
+HEALTH_CHECK_INTERVAL_SECONDS = 5.0
+
 
 class RecordingSession:
     """
@@ -157,6 +166,17 @@ class RecordingSession:
             #   the limit. The camera limit is only a backstop (bounded file
             #   size if the service hangs). It must come later, or the camera
             #   would stop first and look like a crash.
+            # WHY take the start time BEFORE starting the camera: FFmpeg's
+            #   clock starts at launch, and start_recording() then waits for
+            #   the camera warm-up. Timed from after the warm-up, the session
+            #   would stop ~1 s past a chunk boundary, leaving a ~1 s extra
+            #   chunk (e.g. 4 videos for a 30-min session instead of 3).
+            #   So the requested duration includes the warm-up (~1 s).
+            # WHY time.monotonic(), not time.time(): the Pi has no clock
+            #   battery. NTP may move the wall clock by hours after boot,
+            #   which would end a session at once (or never). The monotonic
+            #   clock only measures elapsed time and never jumps.
+            started_at = time.monotonic()
             success = self.camera.start_recording(
                 output_dir,
                 duration=duration + CAMERA_LIMIT_MARGIN_SECONDS,
@@ -169,7 +189,7 @@ class RecordingSession:
                 return False
 
             # Record start time
-            self._start_time = time.time()
+            self._start_time = started_at
 
             # Update state
             self.state = RecordingState.RECORDING
@@ -264,7 +284,7 @@ class RecordingSession:
         if self.state != RecordingState.RECORDING or self._start_time is None:
             return 0.0
 
-        return time.time() - self._start_time
+        return time.monotonic() - self._start_time
 
     def get_remaining_time(self) -> float:
         """
@@ -277,7 +297,7 @@ class RecordingSession:
             return 0.0
 
         elapsed = self.get_elapsed_time()
-        remaining = self._duration_limit - elapsed
+        remaining = self._duration_limit - STOP_EARLY_SECONDS - elapsed
         return max(0.0, remaining)
 
     def get_duration_limit(self) -> float:
@@ -345,6 +365,7 @@ class RecordingSession:
         - Monitor camera health
         """
         check_interval = 0.1  # Check every 100ms for responsiveness
+        last_health_check = time.monotonic()
 
         while not self._monitor_stop_event.wait(check_interval):
             if self.state != RecordingState.RECORDING:
@@ -383,10 +404,11 @@ class RecordingSession:
 
                     break  # Exit monitoring loop
 
-                # Check camera health every 5 seconds
-                elapsed = self.get_elapsed_time()
-                # Check every 5 seconds (50 * 0.1s)
-                if int(elapsed * 10) % 50 == 0 and elapsed > 0:
+                # Check camera health every 5 seconds (by timestamp: polls
+                # drift, so counting polls would skip checks under load)
+                now = time.monotonic()
+                if now - last_health_check >= HEALTH_CHECK_INTERVAL_SECONDS:
+                    last_health_check = now
                     health = self.camera.check_health()
                     if not health["is_healthy"]:
                         self.logger.error(

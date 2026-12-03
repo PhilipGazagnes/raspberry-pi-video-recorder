@@ -43,7 +43,7 @@ def temp_video_file():
         delete=False,
         mode="wb",
     ) as f:
-        # Write enough data to pass MIN_VIDEO_FILE_SIZE (1 MB)
+        # Write enough data to pass MIN_VIDEO_FILE_SIZE
         f.write(b"0" * (2 * 1024 * 1024))  # 2 MB
         temp_path = f.name
 

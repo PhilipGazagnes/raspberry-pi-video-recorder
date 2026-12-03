@@ -177,7 +177,10 @@ RETRY_DELAY_SECONDS = 300  # 5 minutes
 RETRY_MAX_DELAY_SECONDS = 3600  # 1 hour
 
 # File Validation
-MIN_VIDEO_SIZE_BYTES = 1 * 1024 * 1024  # 1 MB minimum
+# WHY so small: a file this size is empty (no frames). ffprobe checks the
+#   rest. Size says little about length: 30 s of a dark, still room
+#   encodes to ~0.2 MB, so a 1 MB floor rejected real chunks.
+MIN_VIDEO_SIZE_BYTES = 10 * 1024  # 10 KB
 VALIDATION_TIMEOUT_SECONDS = 10  # Timeout for video validation
 ENABLE_FFMPEG_VALIDATION = True  # Use FFmpeg for video validation
 
