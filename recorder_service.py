@@ -505,8 +505,8 @@ class RecorderService:
         self.state = SystemState.RECORDING
         self.state_start_time = time.time()
 
-        # Flash to indicate recording started, then show recording pattern
-        self.led.flash_recording_started()
+        # The green blink starts only once the camera really records
+        self.led.set_status(LEDPattern.RECORDING)
 
     def _transition_to_processing(self):
         """
@@ -563,8 +563,6 @@ class RecorderService:
         self.logger.info(f"Button press: {press_type} in state {self.state.value}")
 
         if self.state == SystemState.READY:
-            # Immediate LED feedback (button acknowledged), camera init ~1s
-            self.led.flash_starting()
             self._start_recording()
         elif self.state == SystemState.RECORDING:
             self._stop_recording()
@@ -586,10 +584,14 @@ class RecorderService:
         1. Check storage space
         2. Create the session folder for the chunks
         3. Create recording session
-        4. Start camera
+        4. Start camera (orange LED meanwhile)
         5. Transition to RECORDING state
         """
         self.logger.info("Starting new recording session")
+
+        # Orange while the camera starts (about a second): the press is seen.
+        # Every failure below ends in ERROR (red), success in the green blink.
+        self.led.set_status(LEDPattern.PROCESSING)
 
         # Check storage space
         if not self.storage.check_space():

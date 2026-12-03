@@ -18,8 +18,8 @@ BOOTING → READY → RECORDING → PROCESSING → READY
 ```
 
 - **READY** (green steady): press the button to start recording.
-- **RECORDING** (green blinking): press to stop. Recording also stops on its own
-  after `MAX_SESSION_DURATION` (3 hours).
+- **RECORDING** (green blinking, 1 s on / 1 s off): press to stop. Recording also
+  stops on its own after `MAX_SESSION_DURATION` (3 hours).
 - **PROCESSING** (orange, 2-3 s): the last chunk is closed and moved into storage,
   then the system is READY again. Presses are ignored.
 - **ERROR** (red): disk full, camera missing or save failed. Press to retry the
@@ -127,8 +127,8 @@ Each chunk is added to `YOUTUBE_PLAYLIST_ID` if set.
 Animated LED states are 12-step patterns in `config/settings.py`, for example:
 
 ```python
-LED_RECORDING_PATTERN = "G-G-G-G-G-G-G-x-x-x-x-x"
-LED_RECORDING_STEP_DURATION = 0.083   # seconds per step
+LED_RECORDING_PATTERN = "G-G-G-G-G-G-x-x-x-x-x-x"
+LED_RECORDING_STEP_DURATION = 1 / 6   # seconds per step: 1 s on, 1 s off
 LED_RECORDING_PAUSE_DURATION = 0.0    # blank gap between cycles
 ```
 
