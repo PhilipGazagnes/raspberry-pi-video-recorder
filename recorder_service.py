@@ -954,6 +954,7 @@ class RecorderService:
         - Silent operation - just tracks and updates LED
         """
         self.logger.info("Network monitor thread started")
+        first_check = True  # the service start already retries failed uploads
 
         while self.running:
             try:
@@ -962,9 +963,10 @@ class RecorderService:
 
                 # Internet back: retry every failed upload now, without
                 # waiting for each one's backoff delay
-                if is_connected and not self.internet_connected:
+                if is_connected and not self.internet_connected and not first_check:
                     self.logger.info("Internet is back, retrying failed uploads")
                     self.retry_all_failed.set()
+                first_check = False
 
                 # Store status for metrics
                 self.internet_connected = is_connected
