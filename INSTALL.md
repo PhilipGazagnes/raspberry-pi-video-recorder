@@ -156,14 +156,14 @@ If `/var/log/` is not writable, logs automatically write to `logs/recorder-servi
 ```bash
 source .venv/bin/activate
 
-# Test LEDs
-sudo python test_led.py
+# Test LEDs (cycles through every status pattern)
+sudo .venv/bin/python -c "from hardware import LEDController; led = LEDController(); led.test_sequence(); led.cleanup()"
 
-# Test button
-sudo python test_button.py
+# Test button (logs each press for 10 seconds)
+sudo .venv/bin/python -c "from hardware import ButtonController; b = ButtonController(); b.test_button(); b.cleanup()"
 ```
 
-**Note:** You need `sudo` for the test scripts even after adding yourself to the gpio group, because the gpio group membership only takes effect after logout/reboot.
+**Note:** You need `sudo` for these checks even after adding yourself to the gpio group, because the gpio group membership only takes effect after logout/reboot.
 
 ### Test Camera
 
