@@ -18,8 +18,8 @@ BOOTING → READY → RECORDING → PROCESSING → READY
 ```
 
 - **READY** (green steady): press the button to start recording.
-- **RECORDING** (green blinking, 1 s on / 1 s off): press to stop. Recording also stops on its own
-  after `MAX_SESSION_DURATION` (3 hours).
+- **RECORDING** (green blinking, 1 s on / 1 s off): press to stop. Recording also
+  stops on its own after `MAX_SESSION_DURATION` (3 hours).
 - **PROCESSING** (orange, 2-3 s): the last chunk is closed and moved into storage,
   then the system is READY again. Presses are ignored.
 - **ERROR** (red): disk full, camera missing or save failed. Press to retry the
