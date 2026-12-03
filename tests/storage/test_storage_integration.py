@@ -17,8 +17,8 @@ from pathlib import Path
 import pytest
 
 # Import constants
+from storage import StorageController
 from storage.constants import UploadStatus, VideoQuality
-from storage.controllers.storage_controller import StorageController
 
 # Import factory
 from storage.factory import StorageFactory, create_storage
@@ -531,10 +531,6 @@ class TestIntegration:
         assert stats.failed_count == 1
 
 
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
-
-
 class TestUploadOrder:
     """Pending chunks are uploaded in recording order"""
 
@@ -562,3 +558,26 @@ class TestUploadOrder:
             "s_part002.mp4",
             "newer.mp4",
         ]
+
+    def test_later_parts_wait_for_failed_part(self):
+        """Part 2 waits while part 1 of the same session is failed"""
+        from recorder_service import _held_parts
+
+        def video(name: str) -> VideoFile:
+            return VideoFile(
+                filename=name,
+                filepath=Path("/mock") / name,
+                created_at=datetime.now(),
+            )
+
+        session = "recording_2026-12-03_160714_990"
+        held = _held_parts([video(f"{session}_part001.mp4")])
+
+        assert held(video(f"{session}_part002.mp4")) is True
+        assert held(video(f"{session}_part001.mp4")) is False
+        other = "recording_2026-12-03_170000_000_part002.mp4"
+        assert held(video(other)) is False
+
+
+if __name__ == "__main__":
+    pytest.main([__file__, "-v"])

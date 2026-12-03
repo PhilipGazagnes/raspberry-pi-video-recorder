@@ -44,7 +44,7 @@ import time
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Optional, Set
+from typing import Callable, Dict, List, Optional, Set
 
 from config.settings import (
     CLEANUP_INTERVAL_SECONDS,
@@ -69,7 +69,32 @@ from recording import (
     parse_chunk_name,
 )
 from storage import StorageController, VideoFile
-from upload import UploadController
+from upload import UploadController, UploadStatus
+
+# Pause after a video could not be marked as uploading (e.g. database error)
+UPLOAD_SKIP_PAUSE_SECONDS = 30
+
+
+def _held_parts(failed: List[VideoFile]) -> Callable[[VideoFile], bool]:
+    """
+    Make a test: is this video a later part of a session whose earlier
+    part failed to upload? (Such a video must wait.)
+    """
+    first_failed: Dict[datetime, int] = {}
+    for video in failed:
+        chunk = parse_chunk_name(video.filename)
+        if chunk:
+            start, part = chunk
+            first_failed[start] = min(part, first_failed.get(start, part))
+
+    def held(video: VideoFile) -> bool:
+        chunk = parse_chunk_name(video.filename)
+        if chunk is None:
+            return False
+        start, part = chunk
+        return start in first_failed and part > first_failed[start]
+
+    return held
 
 
 class SystemState(Enum):
@@ -330,7 +355,8 @@ class RecorderService:
         - uptime_seconds: Time since service started
         - state: Current system state (booting/ready/recording/etc)
         - recording_active: Whether currently recording
-        - upload_queue_size: Number of videos waiting to upload
+        - upload_queue_size: Videos waiting to upload, pending + failed
+          (refreshed between uploads, not during one)
         - currently_uploading: Filename being uploaded (if any)
         - pid: Process ID for monitoring
         - error_count: Total errors since service start
@@ -783,6 +809,13 @@ class RecorderService:
         pending = self.storage.get_pending_uploads()
         failed = self.storage.get_retry_queue()
         self.upload_backlog = len(pending) + len(failed)
+
+        # WHY hold later parts: if part 1 failed, uploading part 2 now
+        #   would put the parts on YouTube out of order. Later parts of
+        #   that session wait until part 1 is retried and uploaded.
+        held = _held_parts(failed)
+        pending = [v for v in pending if not held(v)]
+        failed = [v for v in failed if not held(v)]
         if pending:
             return pending[0]
 
@@ -825,7 +858,12 @@ class RecorderService:
             self.logger.info(f"Starting upload: {video.filename}")
 
             # Mark upload started and activate BLUE LED
-            self.storage.mark_upload_started(video)
+            if not self.storage.mark_upload_started(video):
+                # WHY pause: the video stays pending, so the worker would
+                #   pick it again at once and upload it in a loop
+                self.logger.error(f"Skipping upload of {video.filename} for now")
+                time.sleep(UPLOAD_SKIP_PAUSE_SECONDS)
+                return
             self.led.set_upload_active(True)
 
             # Title: the session's start time and the chunk's part number,
@@ -857,10 +895,12 @@ class RecorderService:
                 error_msg = result.error_message or "Unknown error"
                 self.logger.error(f"Upload failed: {video.filename} - {error_msg}")
 
-                # Mark as failed in storage
-                self.storage.mark_upload_failed(video, error_msg)
-
-                # The worker retries it when due (see next_retry_at)
+                if result.status == UploadStatus.INVALID_FILE:
+                    # Missing, too small, too large: retrying cannot help
+                    self.storage.mark_upload_rejected(video, error_msg)
+                else:
+                    # The worker retries it when due (see next_retry_at)
+                    self.storage.mark_upload_failed(video, error_msg)
 
         except Exception as e:
             self.logger.error(

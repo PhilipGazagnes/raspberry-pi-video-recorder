@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 # Import constants
+from recording import parse_chunk_name
 from recording.constants import CHUNK_LIST_NAME, RecordingState
 
 # Import controllers
@@ -36,7 +37,6 @@ from recording.implementations.mock_capture import MockCapture
 from recording.interfaces.video_capture_interface import (
     CaptureError,
 )
-from recording.utils.recording_utils import parse_chunk_name
 
 # =============================================================================
 # TEST FIXTURES
