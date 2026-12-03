@@ -19,12 +19,6 @@ from enum import Enum
 from pathlib import Path
 
 from config.settings import (
-    AUDIO_BITRATE,
-    AUDIO_CHANNELS,
-    AUDIO_CODEC,
-    AUDIO_INPUT_DEVICE,
-    AUDIO_INPUT_FORMAT,
-    AUDIO_SAMPLE_RATE,
     VIDEO_CODEC,
     VIDEO_CRF,
     VIDEO_FPS,
@@ -47,15 +41,6 @@ from config.settings import (
 # NOTE: Video settings moved to config/settings.py
 # Import from there: VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_FPS, VIDEO_CODEC,
 # VIDEO_PRESET, VIDEO_CRF, VIDEO_FORMAT
-
-
-# =============================================================================
-# AUDIO CAPTURE CONFIGURATION
-# =============================================================================
-
-# Whether to capture audio with video
-# Camera has built-in microphone (card 2: H264 USB Camera)
-CAPTURE_AUDIO = True
 
 
 # =============================================================================
@@ -207,8 +192,8 @@ def get_ffmpeg_command(
     Generate FFmpeg command for video capture.
 
     This creates the command-line arguments for FFmpeg to capture
-    video from a USB webcam and encode it to a file.
-    If CAPTURE_AUDIO is enabled, also captures audio from camera microphone.
+    video from a USB webcam and encode it to a file. Video only: the
+    file never contains an audio track (see "-an" below).
 
     Args:
         input_device: Camera device path (e.g., /dev/video0)
@@ -239,58 +224,21 @@ def get_ffmpeg_command(
         str(THREAD_QUEUE_SIZE),  # Buffer size
         "-i",
         input_device,  # Video input device
+        # Video encoding
+        "-c:v",
+        VIDEO_CODEC,  # H264 video codec
+        "-preset",
+        VIDEO_PRESET,  # Encoding speed
+        "-crf",
+        str(VIDEO_CRF),  # Quality level
+        "-pix_fmt",
+        "yuv420p",  # Pixel format (compatible)
+        # WHY "-an" (no audio): recordings must never contain sound.
+        # Context: a camera microphone picks up private conversations.
+        #   We never open an audio input, and "-an" is the safety net:
+        #   FFmpeg drops any audio stream, even if a camera has a mic.
+        "-an",
     ]
-
-    # Add audio input if enabled
-    if CAPTURE_AUDIO:
-        # WHY separate audio input: Linux separates video/audio devices
-        # Context: USB cameras expose video as /dev/videoN and audio via
-        #   PulseAudio/ALSA. Must specify both inputs to FFmpeg
-        # Using PulseAudio (not raw ALSA) for better compatibility:
-        #   - PulseAudio auto-handles sample rate conversion
-        #   - Automatically selects default input device (camera mic)
-        #   - More robust than raw ALSA hw:X,Y device access
-        # The "default" device tells PulseAudio to use system default input
-        command.extend(
-            [
-                "-f",
-                AUDIO_INPUT_FORMAT,  # PulseAudio input (more reliable)
-                "-ac",
-                str(AUDIO_CHANNELS),  # Audio channels (1=mono, 2=stereo)
-                "-ar",
-                str(AUDIO_SAMPLE_RATE),  # Sample rate (44100 Hz)
-                "-thread_queue_size",
-                str(THREAD_QUEUE_SIZE),  # Audio buffer (same as video)
-                "-i",
-                AUDIO_INPUT_DEVICE,  # "default" = PulseAudio default source
-            ],
-        )
-
-    # Output options
-    command.extend(
-        [
-            # Video encoding
-            "-c:v",
-            VIDEO_CODEC,  # H264 video codec
-            "-preset",
-            VIDEO_PRESET,  # Encoding speed
-            "-crf",
-            str(VIDEO_CRF),  # Quality level
-            "-pix_fmt",
-            "yuv420p",  # Pixel format (compatible)
-        ],
-    )
-
-    # Add audio encoding if enabled
-    if CAPTURE_AUDIO:
-        command.extend(
-            [
-                "-c:a",
-                AUDIO_CODEC,  # AAC audio codec
-                "-b:a",
-                AUDIO_BITRATE,  # Audio bitrate (128k)
-            ],
-        )
 
     # Final output options
     command.extend(
