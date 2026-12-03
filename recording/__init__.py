@@ -24,7 +24,7 @@ Usage:
 
     # Start recording with callbacks
     session.on_complete = lambda: print("Recording complete")
-    session.start(output_file="video.mp4", duration=600)
+    session.start(output_dir=Path("recording/session_1"), duration=600)
 """
 
 from recording.constants import RecordingState

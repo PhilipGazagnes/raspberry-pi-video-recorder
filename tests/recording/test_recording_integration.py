@@ -373,6 +373,18 @@ class TestChunks:
             session_dir / "session_part002.mp4",
         ]
 
+    def test_ffmpeg_ignores_half_written_line(self, temp_output_dir):
+        """A line FFmpeg is still writing (no newline yet) is not a chunk"""
+        (temp_output_dir / CHUNK_LIST_NAME).write_text(
+            "session_part001.mp4,0.000000,600.000000\nsession_part002.m",
+        )
+        capture = FFmpegCapture()
+        capture._output_dir = temp_output_dir
+
+        assert capture.get_completed_chunks() == [
+            temp_output_dir / "session_part001.mp4",
+        ]
+
     def test_ffmpeg_no_chunks_before_first_close(self, temp_output_dir):
         """No chunk list yet (first chunk still open): no chunks"""
         capture = FFmpegCapture()

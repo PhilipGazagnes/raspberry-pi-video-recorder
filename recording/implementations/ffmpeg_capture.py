@@ -70,14 +70,14 @@ class FFmpegCapture(VideoCaptureInterface):
         Usage:
             # Using context manager (recommended)
             with FFmpegCapture() as capture:
-                capture.start_capture(Path("video.mp4"))
+                capture.start_capture(Path("recording/session_1"))
                 # ... recording happens ...
             # Cleanup guaranteed even if exception occurs
 
             # Using explicit cleanup (legacy)
             capture = FFmpegCapture()
             try:
-                capture.start_capture(Path("video.mp4"))
+                capture.start_capture(Path("recording/session_1"))
             finally:
                 capture.cleanup()
         """
@@ -196,7 +196,10 @@ class FFmpegCapture(VideoCaptureInterface):
         and list it. This may block briefly (1-2 seconds).
         """
         if not self.is_capturing():
+            # FFmpeg may have exited on its own: release what it left
             self.logger.warning("Not capturing, nothing to stop")
+            self._close_log_file()
+            self._process = None
             return False
 
         # At this point, self._process is guaranteed to be non-None by is_capturing()
@@ -275,7 +278,10 @@ class FFmpegCapture(VideoCaptureInterface):
         chunk_list = self._output_dir / CHUNK_LIST_NAME
         if not chunk_list.exists():
             return []
-        lines = chunk_list.read_text().splitlines()
+        # WHY drop the text after the last newline: FFmpeg may be writing a
+        #   line right now. Only a line that ends in a newline is complete
+        #   (a half-written one would give a cut-off file name).
+        lines = chunk_list.read_text().split("\n")[:-1]
         return [self._output_dir / line.split(",")[0] for line in lines if line]
 
     def get_output_file(self) -> Optional[Path]:
@@ -430,7 +436,7 @@ class FFmpegCapture(VideoCaptureInterface):
 
         Usage:
             with FFmpegCapture() as capture:
-                capture.start_capture(Path("video.mp4"))
+                capture.start_capture(Path("recording/session_1"))
         """
         return self
 

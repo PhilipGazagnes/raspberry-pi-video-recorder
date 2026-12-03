@@ -86,6 +86,11 @@ class RecordingSession:
         self._reported_chunks = 0
         self._chunk_lock = threading.Lock()
 
+        # WHY a stop lock: stop() (button, main thread) and auto-stop (monitor
+        #   thread) can fire at the same instant. Whoever takes the lock and
+        #   still sees RECORDING does the stop; the other one backs off.
+        self._stop_lock = threading.Lock()
+
         # Completion tracking (so on_complete fires only once)
         self._completed = False
 
@@ -188,22 +193,36 @@ class RecordingSession:
         """
         Stop recording session.
 
+        If the monitor thread is already auto-stopping, waits until it has
+        finished (last chunk reported) instead of stopping twice.
+
         Returns:
             True if stopped successfully, False if not recording
 
         Example:
             session.stop()
         """
-        if self.state not in [RecordingState.RECORDING, RecordingState.STARTING]:
-            self.logger.warning(
-                f"Cannot stop - not recording (state: {self.state.value})",
-            )
-            return False
+        with self._stop_lock:
+            auto_stopping = self._is_auto_stopping()
+            if not auto_stopping:
+                if self.state not in [
+                    RecordingState.RECORDING,
+                    RecordingState.STARTING,
+                ]:
+                    self.logger.warning(
+                        f"Cannot stop - not recording (state: {self.state.value})",
+                    )
+                    return False
+                self.state = RecordingState.STOPPING
+
+        if auto_stopping:
+            self.logger.info("Auto-stop in progress, waiting for it to finish")
+            monitor = self._monitor_thread
+            if monitor is not None:
+                monitor.join()
+            return self.state == RecordingState.IDLE
 
         self.logger.info("Stopping recording session...")
-
-        # Update state
-        self.state = RecordingState.STOPPING
 
         # Stop monitoring
         self._stop_monitoring()
@@ -338,14 +357,13 @@ class RecordingSession:
 
                 # Check for auto-stop
                 if remaining <= 0:
+                    if not self._claim_stop(RecordingState.STOPPING):
+                        break  # stop() got there first
                     self.logger.info("Duration limit reached, auto-stopping")
 
                     # Stop monitoring thread first
                     # (we're in it, so just signal and exit)
                     self._monitor_stop_event.set()
-
-                    # Update state
-                    self.state = RecordingState.STOPPING
 
                     # Stop camera
                     try:
@@ -353,8 +371,10 @@ class RecordingSession:
                     except Exception as e:
                         self.logger.error(f"Error stopping camera: {e}")
 
+                    # Report the last (partial) chunk BEFORE going IDLE:
+                    #   stop() waits for the monitor only while STOPPING
+                    self._report_new_chunks()
                     self.state = RecordingState.IDLE
-                    self._report_new_chunks()  # the last (partial) chunk
 
                     # Trigger completion callback
                     if not self._completed:
@@ -372,14 +392,14 @@ class RecordingSession:
                         self.logger.error(
                             f"Camera health check failed: {health['error_message']}",
                         )
-                        if health.get("critical", False):
+                        critical = health.get("critical", False)
+                        if critical and self._claim_stop(RecordingState.ERROR):
                             self.logger.error("Critical camera error, stopping")
                             # WHY: Don't call stop() from monitor thread - would
                             # deadlock trying to join itself. Instead, follow the
                             # same pattern as auto-stop: signal, stop camera,
                             # trigger callback, and exit.
                             self._monitor_stop_event.set()
-                            self.state = RecordingState.ERROR
                             try:
                                 self.camera.stop_recording()
                             except Exception as e:
@@ -392,6 +412,24 @@ class RecordingSession:
 
             except Exception as e:
                 self.logger.error(f"Error in monitoring thread: {e}")
+
+    def _is_auto_stopping(self) -> bool:
+        """True if the monitor thread is stopping the session right now."""
+        monitor = self._monitor_thread
+        return (
+            self.state == RecordingState.STOPPING
+            and monitor is not None
+            and monitor.is_alive()
+            and threading.current_thread() is not monitor
+        )
+
+    def _claim_stop(self, new_state: RecordingState) -> bool:
+        """Monitor thread: take over the stop unless stop() already did."""
+        with self._stop_lock:
+            if self.state != RecordingState.RECORDING:
+                return False
+            self.state = new_state
+            return True
 
     def _report_new_chunks(self) -> None:
         """Call on_chunk_complete for each chunk closed since last time."""
