@@ -107,6 +107,9 @@ python scripts/remote_control.py start   # same thing
     offers (`v4l2-ctl -d /dev/video0 --list-formats-ext`), otherwise the driver
     silently picks another one. Default 1920x1080 at 30 fps.
   - `MAX_SESSION_DURATION`: longest session in seconds, default 10800 (3 h).
+  - `YOUTUBE_CLEANUP_DRY_RUN`: `true` (default) only logs what the YouTube cleanup
+    would delete; `false` deletes. The other cleanup settings are in
+    `config/settings.py`.
 
 Main settings:
 
