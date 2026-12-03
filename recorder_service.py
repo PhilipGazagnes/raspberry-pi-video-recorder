@@ -180,6 +180,9 @@ class RecorderService:
         self.running = True
         self.logger.info("Starting Recorder Service main loop...")
 
+        # Save recordings left over from a crash or a failed save
+        self._recover_unsaved_recordings()
+
         # Start background workers
         self._start_upload_worker()
         self._start_cleanup_worker()
@@ -197,6 +200,27 @@ class RecorderService:
             self.logger.info("Keyboard interrupt received")
         finally:
             self._shutdown()
+
+    def _recover_unsaved_recordings(self):
+        """
+        Save any file left in the recording work folder.
+
+        WHY at startup?
+        Context: FFmpeg writes into the work folder, and storage moves the
+          file to pending/ when it is saved. A file still there means the
+          service stopped mid-recording (crash, power loss) or the save
+          failed. Saving it now gives it a DB row so it gets uploaded;
+          a cut-off file fails validation and goes to corrupted/.
+        """
+        recording_dir = STORAGE_BASE_PATH / DIR_RECORDING
+        if not recording_dir.is_dir():
+            return
+
+        for leftover in sorted(recording_dir.glob("*.mp4")):
+            self.logger.warning(f"Recovering unsaved recording: {leftover.name}")
+            video = self.storage.save_recording(video_path=leftover)
+            if video is None:
+                self.logger.error(f"Could not recover {leftover.name}")
 
     def _update_loop(self):
         """

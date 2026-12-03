@@ -45,7 +45,8 @@ class StorageInterface(ABC):
         Save a new video file to storage.
 
         The file is moved into storage: it no longer exists at source_path
-        afterwards. If the save fails, the file is left at source_path.
+        afterwards. If the save fails, the file is left at source_path,
+        except when it fails validation: then it is moved to corrupted/.
 
         Args:
             source_path: Path to the video file to save
