@@ -2,7 +2,7 @@
 Mock Uploader Implementation
 
 Simulated uploader for testing without YouTube API.
-Similar to MockGPIO/MockTTS in hardware module.
+Similar to MockGPIO in hardware module.
 """
 
 import logging

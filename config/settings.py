@@ -85,11 +85,6 @@ LED_ERROR_DURATION = 3.0
 LED_UPLOAD_BLINK_PATTERN = "x-x-x-x-x-x-x-x-x-x-x-x"  # Will use simple on/off
 LED_UPLOAD_BLINK_INTERVAL = 0.5  # Seconds (on/off each 0.5s = 1.0s cycle)
 
-# Audio/TTS Configuration
-TTS_RATE = 150  # Words per minute
-TTS_VOLUME = 0.8  # 0.0 to 1.0
-SPEAKER_DEVICE = "hw:1,0"  # USB speaker device
-
 # =============================================================================
 # RECORDING CONFIGURATION
 # =============================================================================

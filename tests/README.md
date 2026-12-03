@@ -69,8 +69,7 @@ tests/
 ### Hardware Module (12 tests)
 - **LEDController**: Status patterns, blinking, error flashing
 - **ButtonController**: Press detection, callbacks, debouncing
-- **AudioController**: Message playback, TTS engine integration
-- **Factory**: GPIO and TTS creation with different modes
+- **Factory**: GPIO creation with different modes
 
 ### Upload Module (20 tests)
 - **MockUploader**: File validation, upload success/failure, history tracking
