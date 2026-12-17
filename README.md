@@ -4,7 +4,7 @@ A generic, production-ready video recorder for the Raspberry Pi. Press a button 
 start recording, press it again to stop. The video is cut into 10-minute chunks
 with no gap between them; each chunk is uploaded to YouTube in the background as
 soon as it is closed, even while recording goes on. LEDs show the status; the
-system makes no sound.
+system plays no sound. Recording sound is optional (off by default).
 
 Nothing in the code is tied to one use case: durations, pins, paths and upload
 settings all come from configuration.
@@ -104,6 +104,10 @@ python scripts/remote_control.py start   # same thing
   - `VIDEO_WIDTH`, `VIDEO_HEIGHT`, `VIDEO_FPS`: must match a mode the camera really
     offers (`v4l2-ctl -d /dev/video0 --list-formats-ext`), otherwise the driver
     silently picks another one. Default 1920x1080 at 30 fps.
+  - `AUDIO_INPUT_DEVICE`: microphone to record, as an ALSA name
+    (`arecord -L | grep plughw`). Empty by default: no sound. If the microphone
+    fails, or the clock is not set yet after a boot, the picture is recorded
+    without sound and an error is logged.
   - `MAX_SESSION_DURATION`: longest session in seconds, default 10800 (3 h).
 
 Main settings:

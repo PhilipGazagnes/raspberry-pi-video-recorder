@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import IO, List, Optional, Union
 
 from config.settings import (
+    AUDIO_INPUT_DEVICE,
     CAMERA_WARMUP_TIME,
     DEFAULT_CAMERA_DEVICE,
     VIDEO_FPS,
@@ -25,6 +26,7 @@ from recording.constants import (
     CHUNK_LIST_NAME,
     FFMPEG_LOG_NAME,
     get_ffmpeg_command,
+    is_clock_synchronized,
     validate_camera_device,
 )
 from recording.interfaces.video_capture_interface import (
@@ -57,6 +59,7 @@ class FFmpegCapture(VideoCaptureInterface):
         width: int = VIDEO_WIDTH,
         height: int = VIDEO_HEIGHT,
         fps: int = VIDEO_FPS,
+        audio_device: str = AUDIO_INPUT_DEVICE,
     ):
         """
         Initialize FFmpeg capture.
@@ -66,6 +69,7 @@ class FFmpegCapture(VideoCaptureInterface):
             width: Video width in pixels
             height: Video height in pixels
             fps: Frame rate
+            audio_device: ALSA microphone to record (empty = no sound)
 
         Usage:
             # Using context manager (recommended)
@@ -88,6 +92,7 @@ class FFmpegCapture(VideoCaptureInterface):
         self.width = width
         self.height = height
         self.fps = fps
+        self.audio_device = audio_device
 
         # State tracking
         self._process: Optional[subprocess.Popen] = None
@@ -99,7 +104,8 @@ class FFmpegCapture(VideoCaptureInterface):
 
         self.logger.info(
             f"FFmpeg Capture initialized "
-            f"(camera: {camera_device}, resolution: {width}x{height}, fps: {fps})",
+            f"(camera: {camera_device}, resolution: {width}x{height}, fps: {fps}, "
+            f"sound: {audio_device or 'off'})",
         )
 
     def start_capture(
@@ -125,53 +131,16 @@ class FFmpegCapture(VideoCaptureInterface):
             )
 
         output_dir.mkdir(parents=True, exist_ok=True)
-        command = get_ffmpeg_command(
-            input_device=self.camera_device,
-            output_pattern=str(output_dir / f"{output_dir.name}_part%03d.mp4"),
-            chunk_list=str(output_dir / CHUNK_LIST_NAME),
-            max_duration=duration,
-            width=self.width,
-            height=self.height,
-            fps=self.fps,
-        )
-
         self.logger.info(f"Starting FFmpeg capture to: {output_dir}")
-        self.logger.debug(f"FFmpeg command: {' '.join(command)}")
 
         try:
-            # WHY FFmpeg's messages go to a log file, not a pipe:
-            # Context: a pipe holds ~64 KB. Nobody reads it while recording,
-            #   so over a 3 h session FFmpeg could fill it and then block,
-            #   freezing the recording. A file never fills up, and its tail
-            #   explains a failure.
-            # stdin=DEVNULL: FFmpeg gets no keyboard input (prevents hangs).
-            self._log_file = (output_dir / FFMPEG_LOG_NAME).open("wb")
-            self._process = subprocess.Popen(
-                command,
-                stdout=subprocess.DEVNULL,
-                stderr=self._log_file,
-                stdin=subprocess.DEVNULL,
-            )
-            self._output_dir = output_dir
-
-            # Give FFmpeg time to initialize
-            time.sleep(CAMERA_WARMUP_TIME)
-
-            # Check if process is still running (didn't crash immediately)
-            if self._process.poll() is not None:
-                error_msg = self._read_log_tail()
-                if "Device or resource busy" in error_msg:
-                    raise CameraBusyError(
-                        f"Camera is busy: {self.camera_device}",
-                    )
-                raise CaptureProcessError(
-                    f"FFmpeg failed to start: {error_msg}",
-                )
+            self._launch_with_sound_if_possible(output_dir, duration)
 
             # Success - track state
             self._start_time = time.time()
             self._target_duration = duration
 
+            assert self._process is not None
             self.logger.info(
                 f"Capture started successfully "
                 f"(PID: {self._process.pid}, duration: {duration or 'unlimited'}s)",
@@ -187,6 +156,83 @@ class FFmpegCapture(VideoCaptureInterface):
             self.logger.error(f"Failed to start capture: {e}")
             self._cleanup_failed_capture()
             raise
+
+    def _launch_with_sound_if_possible(
+        self,
+        output_dir: Path,
+        duration: Optional[float],
+    ) -> None:
+        """
+        Start FFmpeg with sound if configured, else with the picture only.
+
+        WHY fall back: the picture matters most. A microphone problem must
+        never cost a recording, so it is logged and the sound is dropped.
+
+        Raises:
+            CameraBusyError: If the camera is used by another program
+            CaptureProcessError: If FFmpeg stops at once
+        """
+        if self.audio_device and not is_clock_synchronized():
+            # A clock jump would end a recording with sound (_sync_options)
+            self.logger.error("Clock not synchronized yet: recording without sound")
+        elif self.audio_device:
+            try:
+                self._launch(output_dir, duration, self.audio_device)
+                return
+            except CaptureError as e:
+                self.logger.error(f"Cannot record sound, picture only: {e}")
+                self._cleanup_failed_capture()
+        self._launch(output_dir, duration, "")
+
+    def _launch(
+        self,
+        output_dir: Path,
+        duration: Optional[float],
+        audio_device: str,
+    ) -> None:
+        """
+        Run FFmpeg and check that it survives its first second.
+
+        Raises:
+            CameraBusyError: If the camera is used by another program
+            CaptureProcessError: If FFmpeg stops at once
+        """
+        command = get_ffmpeg_command(
+            input_device=self.camera_device,
+            output_pattern=str(output_dir / f"{output_dir.name}_part%03d.mp4"),
+            chunk_list=str(output_dir / CHUNK_LIST_NAME),
+            max_duration=duration,
+            width=self.width,
+            height=self.height,
+            fps=self.fps,
+            audio_device=audio_device,
+        )
+        self.logger.debug(f"FFmpeg command: {' '.join(command)}")
+
+        # WHY FFmpeg's messages go to a log file, not a pipe:
+        # Context: a pipe holds ~64 KB. Nobody reads it while recording,
+        #   so over a 3 h session FFmpeg could fill it and then block,
+        #   freezing the recording. A file never fills up, and its tail
+        #   explains a failure.
+        # stdin=DEVNULL: FFmpeg gets no keyboard input (prevents hangs).
+        self._log_file = (output_dir / FFMPEG_LOG_NAME).open("wb")
+        self._process = subprocess.Popen(
+            command,
+            stdout=subprocess.DEVNULL,
+            stderr=self._log_file,
+            stdin=subprocess.DEVNULL,
+        )
+        self._output_dir = output_dir
+
+        # Give FFmpeg time to initialize
+        time.sleep(CAMERA_WARMUP_TIME)
+
+        # Check if process is still running (didn't crash immediately)
+        if self._process.poll() is not None:
+            error_msg = self._read_log_tail()
+            if "Device or resource busy" in error_msg:
+                raise CameraBusyError(f"Device is busy: {error_msg}")
+            raise CaptureProcessError(f"FFmpeg failed to start: {error_msg}")
 
     def stop_capture(self) -> bool:
         """
