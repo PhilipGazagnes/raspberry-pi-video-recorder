@@ -250,8 +250,11 @@ def _audio_output_options(audio_device: str) -> list[str]:
         # WHY aresample=async: the microphone and the camera each have their
         #   own clock. Over 3 h they drift apart; this stretches the sound
         #   slightly, or fills a gap with silence, to follow the picture.
+        # WHY afade: the microphone gives a loud pop for about 0.6 s when it
+        #   opens (measured). The session's first 0.6 s are silenced, then
+        #   faded in. Only the session start: the filter runs once per session.
         "-af",
-        "aresample=async=1000",
+        "aresample=async=1000,afade=t=in:st=0.6:d=0.2",
     ]
 
 
