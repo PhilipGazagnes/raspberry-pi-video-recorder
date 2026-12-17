@@ -25,6 +25,8 @@ from config.settings import (
 from recording.constants import (
     CHUNK_LIST_NAME,
     FFMPEG_LOG_NAME,
+    SOUND_START_TIMEOUT,
+    STALL_TIMEOUT,
     get_ffmpeg_command,
     is_clock_synchronized,
     validate_camera_device,
@@ -101,6 +103,9 @@ class FFmpegCapture(VideoCaptureInterface):
         self._start_time: Optional[float] = None
         self._target_duration: Optional[float] = None
         self._cleaned_up = False
+        # Frozen recording detection: last (file, size) seen, and when
+        self._last_progress: Optional[tuple[Path, int]] = None
+        self._last_progress_time = 0.0
 
         self.logger.info(
             f"FFmpeg Capture initialized "
@@ -139,6 +144,8 @@ class FFmpegCapture(VideoCaptureInterface):
             # Success - track state
             self._start_time = time.time()
             self._target_duration = duration
+            self._last_progress = None
+            self._last_progress_time = time.monotonic()
 
             assert self._process is not None
             self.logger.info(
@@ -191,11 +198,11 @@ class FFmpegCapture(VideoCaptureInterface):
         audio_device: str,
     ) -> None:
         """
-        Run FFmpeg and check that it survives its first second.
+        Run FFmpeg and check that it really starts.
 
         Raises:
             CameraBusyError: If the camera is used by another program
-            CaptureProcessError: If FFmpeg stops at once
+            CaptureProcessError: If FFmpeg stops at once or records nothing
         """
         command = get_ffmpeg_command(
             input_device=self.camera_device,
@@ -226,6 +233,8 @@ class FFmpegCapture(VideoCaptureInterface):
 
         # Give FFmpeg time to initialize
         time.sleep(CAMERA_WARMUP_TIME)
+        if audio_device:
+            self._wait_for_first_data()
 
         # Check if process is still running (didn't crash immediately)
         if self._process.poll() is not None:
@@ -233,6 +242,31 @@ class FFmpegCapture(VideoCaptureInterface):
             if "Device or resource busy" in error_msg:
                 raise CameraBusyError(f"Device is busy: {error_msg}")
             raise CaptureProcessError(f"FFmpeg failed to start: {error_msg}")
+
+    def _wait_for_first_data(self) -> None:
+        """
+        Wait until FFmpeg writes data or dies (the caller checks which).
+
+        WHY only with sound: the microphone opens first, so the camera opens
+        later than usual, and a blocked microphone stops the picture too.
+
+        Raises:
+            CaptureProcessError: If nothing is written in time
+        """
+        assert self._process is not None
+        deadline = time.monotonic() + SOUND_START_TIMEOUT
+        while self._process.poll() is None:
+            progress = self._current_progress()
+            if progress and progress[1] > 0:
+                return
+            if time.monotonic() > deadline:
+                raise CaptureProcessError("FFmpeg records nothing")
+            time.sleep(0.1)
+
+    def _current_progress(self) -> Optional[tuple[Path, int]]:
+        """The chunk being written and its size in bytes (None if no chunk)."""
+        chunks = sorted(self._output_dir.glob("*.mp4")) if self._output_dir else []
+        return (chunks[-1], chunks[-1].stat().st_size) if chunks else None
 
     def stop_capture(self) -> bool:
         """
@@ -274,6 +308,11 @@ class FFmpegCapture(VideoCaptureInterface):
             #   a signal, which is exactly what we asked for.
             if returncode in (0, 255):
                 self.logger.info("Capture stopped successfully")
+                # WHY also on success: if the microphone is lost mid-session,
+                #   FFmpeg goes on with the picture and only its log says so
+                #   (the log is empty when all went well).
+                if messages := self._read_log_tail():
+                    self.logger.error(f"FFmpeg reported problems: {messages}")
             else:
                 self.logger.warning(
                     f"FFmpeg exited with code {returncode}: {self._read_log_tail()}",
@@ -365,16 +404,20 @@ class FFmpegCapture(VideoCaptureInterface):
             health["error_message"] = f"FFmpeg crashed: {self._read_log_tail()}"
             return health
 
-        # Check the chunk being written grows (frames are arriving)
-        chunks = sorted(self._output_dir.glob("*.mp4")) if self._output_dir else []
-        if chunks:
-            file_size_bytes = chunks[-1].stat().st_size
-            health["file_size_mb"] = file_size_bytes / (1024 * 1024)
-
-            # If file size is 0 after warmup, something's wrong
-            if health["file_size_mb"] == 0.0 and self.get_capture_duration() > 2.0:
-                health["is_healthy"] = False
-                health["error_message"] = "No data being written to file"
+        # Check that the recording grows (a frozen camera or microphone
+        # blocks FFmpeg, but its process stays alive)
+        progress = self._current_progress()
+        if progress:
+            health["file_size_mb"] = progress[1] / (1024 * 1024)
+        now = time.monotonic()
+        if progress != self._last_progress:
+            self._last_progress = progress
+            self._last_progress_time = now
+        elif now - self._last_progress_time > STALL_TIMEOUT:
+            health["is_healthy"] = False
+            health["error_message"] = (
+                f"Recording frozen: nothing written for {STALL_TIMEOUT:.0f} s"
+            )
 
         return health
 

@@ -179,8 +179,14 @@ class RecordingError(Enum):
 # Quick checks during recording to detect issues
 HEALTH_CHECK_INTERVAL = 5.0
 
-# Maximum time without new frames before considering recording stalled
-STALL_TIMEOUT = 10.0
+# Maximum time without anything new on disk before a recording counts as
+#   frozen. WHY 30 s: FFmpeg writes a whole group of pictures at once, so up
+#   to 10 s without a write is normal (measured on a Pi 5).
+STALL_TIMEOUT = 30.0
+
+# With sound, how long FFmpeg may take to write its first data (about 1.3 s
+#   normally). Longer means that the microphone is blocked.
+SOUND_START_TIMEOUT = 5.0
 
 # Maximum CPU temperature before warning (Celsius)
 # Pi 5 throttles at 80°C, warn at 75°C
@@ -218,8 +224,9 @@ def _sync_options(audio_device: str) -> list[str]:
       out of sync. "-isync 0" keeps the real difference with input 0 (the
       microphone). It needs both inputs on the same clock: the microphone
       uses the system clock, "-timestamps abs" makes the camera use it too.
-    Risk: if the system clock jumps, the recording ends. See
+    Risk: a clock jump of hours or days ends the recording. See
       is_clock_synchronized(), which must be checked before using sound.
+      Later corrections of a few seconds are harmless (tested).
     """
     if not audio_device:
         return []
