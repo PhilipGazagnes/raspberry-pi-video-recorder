@@ -20,6 +20,9 @@ from pathlib import Path
 from typing import Optional
 
 from config.settings import (
+    AUDIO_BITRATE,
+    AUDIO_CHANNELS,
+    AUDIO_SAMPLE_RATE,
     CHUNK_DURATION,
     VIDEO_CODEC,
     VIDEO_CRF,
@@ -84,6 +87,9 @@ FFMPEG_LOG_LEVEL = "error"
 # Files FFmpeg writes next to the chunks in a session folder
 CHUNK_LIST_NAME = "chunks.csv"  # one "file,start,end" line per closed chunk
 FFMPEG_LOG_NAME = "ffmpeg.log"  # FFmpeg's messages (read to explain failures)
+
+# Created by systemd-timesyncd once the clock is set (see is_clock_synchronized)
+CLOCK_SYNC_MARKER = Path("/run/systemd/timesync/synchronized")
 
 # WHY 10M buffer size: Absorbs temporary USB/storage slowdowns without
 #   dropping frames
@@ -173,8 +179,14 @@ class RecordingError(Enum):
 # Quick checks during recording to detect issues
 HEALTH_CHECK_INTERVAL = 5.0
 
-# Maximum time without new frames before considering recording stalled
-STALL_TIMEOUT = 10.0
+# Maximum time without anything new on disk before a recording counts as
+#   frozen. WHY 30 s: FFmpeg writes a whole group of pictures at once, so up
+#   to 10 s without a write is normal (measured on a Pi 5).
+STALL_TIMEOUT = 30.0
+
+# With sound, how long FFmpeg may take to write its first data (about 1.3 s
+#   normally). Longer means that the microphone is blocked.
+SOUND_START_TIMEOUT = 5.0
 
 # Maximum CPU temperature before warning (Celsius)
 # Pi 5 throttles at 80°C, warn at 75°C
@@ -184,6 +196,63 @@ MAX_CPU_TEMP = 75.0
 # =============================================================================
 # UTILITY FUNCTIONS
 # =============================================================================
+
+
+def _audio_input_options(audio_device: str) -> list[str]:
+    """FFmpeg options that open the microphone (none without a device)."""
+    if not audio_device:
+        return []
+    return [
+        "-f",
+        "alsa",  # Linux sound driver, works without a desktop session
+        "-channels",
+        str(AUDIO_CHANNELS),
+        "-sample_rate",
+        str(AUDIO_SAMPLE_RATE),
+        "-thread_queue_size",
+        str(THREAD_QUEUE_SIZE),
+        "-i",
+        audio_device,
+    ]
+
+
+def _sync_options(audio_device: str) -> list[str]:
+    """Camera input options that line the picture up with the sound.
+
+    WHY: the two devices do not start together (the camera needs about 0.8 s
+      more), and FFmpeg starts each input at 0, so the sound would be 0.8 s
+      out of sync. "-isync 0" keeps the real difference with input 0 (the
+      microphone). It needs both inputs on the same clock: the microphone
+      uses the system clock, "-timestamps abs" makes the camera use it too.
+    Risk: a clock jump of hours or days ends the recording. See
+      is_clock_synchronized(), which must be checked before using sound.
+      Later corrections of a few seconds are harmless (tested).
+    """
+    if not audio_device:
+        return []
+    return ["-timestamps", "abs", "-isync", "0"]
+
+
+def _audio_output_options(audio_device: str) -> list[str]:
+    """FFmpeg options that encode the sound, or drop any sound ("-an")."""
+    if not audio_device:
+        # "-an" is a safety net: no audio stream, even if a camera adds one
+        return ["-an"]
+    return [
+        "-map",
+        "1:v",  # picture from the camera (input 1)
+        "-map",
+        "0:a",  # sound from the microphone (input 0)
+        "-c:a",
+        "aac",
+        "-b:a",
+        AUDIO_BITRATE,
+        # WHY aresample=async: the microphone and the camera each have their
+        #   own clock. Over 3 h they drift apart; this stretches the sound
+        #   slightly, or fills a gap with silence, to follow the picture.
+        "-af",
+        "aresample=async=1000",
+    ]
 
 
 # One parameter per independent FFmpeg setting: grouping them would only
@@ -197,14 +266,14 @@ def get_ffmpeg_command(  # noqa: PLR0913
     width: int = VIDEO_WIDTH,
     height: int = VIDEO_HEIGHT,
     fps: int = VIDEO_FPS,
+    audio_device: str = "",
 ) -> list[str]:
     """
     Generate FFmpeg command for chunked video capture.
 
     One FFmpeg process captures the USB webcam and cuts the video into
     chunks of chunk_duration seconds. Because FFmpeg never restarts, the
-    chunks join with no missing frames. Video only: the files never
-    contain an audio track (see "-an" below).
+    chunks join with no missing frames.
 
     Args:
         input_device: Camera device path (e.g., /dev/video0)
@@ -215,6 +284,7 @@ def get_ffmpeg_command(  # noqa: PLR0913
         width: Video width in pixels
         height: Video height in pixels
         fps: Frame rate
+        audio_device: ALSA microphone to record (empty = no sound)
 
     Returns:
         List of command arguments for subprocess
@@ -225,6 +295,10 @@ def get_ffmpeg_command(  # noqa: PLR0913
     """
     command = [
         "ffmpeg",
+        # WHY the microphone comes first: FFmpeg opens inputs in order. A
+        #   missing microphone then fails at once, before the camera opens,
+        #   so the caller can quickly start again without sound.
+        *_audio_input_options(audio_device),
         # Video input options
         "-f",
         VIDEO_INPUT_FORMAT,  # Video4Linux2 input
@@ -236,6 +310,7 @@ def get_ffmpeg_command(  # noqa: PLR0913
         str(fps),  # Frame rate
         "-thread_queue_size",
         str(THREAD_QUEUE_SIZE),  # Buffer size
+        *_sync_options(audio_device),
         "-i",
         input_device,  # Video input device
         # Video encoding
@@ -247,11 +322,7 @@ def get_ffmpeg_command(  # noqa: PLR0913
         str(VIDEO_CRF),  # Quality level
         "-pix_fmt",
         "yuv420p",  # Pixel format (compatible)
-        # WHY "-an" (no audio): recordings must never contain sound.
-        # Context: a camera microphone picks up private conversations.
-        #   We never open an audio input, and "-an" is the safety net:
-        #   FFmpeg drops any audio stream, even if a camera has a mic.
-        "-an",
+        *_audio_output_options(audio_device),
     ]
 
     # WHY force keyframes on chunk boundaries?
@@ -308,6 +379,17 @@ def get_ffmpeg_command(  # noqa: PLR0913
     )
 
     return command
+
+
+def is_clock_synchronized() -> bool:
+    """
+    Check that the system clock was set from the internet since boot.
+
+    WHY: a Pi without a clock battery boots with an old date, then jumps to
+      the right one when the internet comes up. systemd-timesyncd creates
+      this file once that is done.
+    """
+    return CLOCK_SYNC_MARKER.exists()
 
 
 def format_duration(seconds: float) -> str:
