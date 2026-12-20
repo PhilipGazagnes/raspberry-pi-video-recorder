@@ -186,19 +186,29 @@ CUSTOMER_LABEL=site
 LOCATION_LABEL=room
 ```
 
-Grafana Cloud often shows the URLs without their push path; the agent installer adds
+Grafana Cloud often shows the URLs without their push path; the Alloy installer adds
 it if it is missing.
 
 **b. Install the exporters:**
 
 ```bash
 ./systemd/install-node-exporter.sh    # system metrics on port 9100
-./systemd/install-grafana-agent.sh    # ships metrics (9100, 9101) and logs
+./systemd/install-alloy.sh            # ships metrics (9100, 9101) and logs
 ```
 
-The agent's config (`/etc/grafana-agent/config.yaml`) contains the token, so the
-installer makes it readable by the service user only. Grafana Agent is
-end-of-life; moving to Alloy is tracked in issue #20.
+Grafana Alloy is installed with apt, so it is updated with the system. Its config
+(`/etc/alloy/config.alloy`) contains the token, so only root and the `alloy` service
+can read it. Run the script again after changing the credentials or labels.
+
+On a Pi that still runs the old Grafana Agent (end-of-life), the script stops it and
+leaves its files in place, so you can go back. Once the data arrives in Grafana,
+remove them:
+
+```bash
+sudo rm -rf /etc/grafana-agent /var/lib/grafana-agent /usr/local/bin/grafana-agent \
+    /etc/systemd/system/grafana-agent.service
+sudo systemctl daemon-reload
+```
 
 **c. Dashboard (once per stack):** import `systemd/grafana-dashboard.json` in
 Grafana (Dashboards → New → Import). The "Device" dropdown switches between Pis.
@@ -231,7 +241,7 @@ by git, so a pull never touches them.
 | Service does not start | `journalctl -u recorder -n 50`, then run it by hand: `.venv/bin/python recorder_service.py` |
 | Watchdog cannot restart the service | Check the sudoers lines (section 6) and `/var/log/recorder/watchdog.log` |
 | Red LED | Disk full or camera missing: see `/var/log/recorder/service.log`, fix, then press the button |
-| No data in Grafana | `systemctl status grafana-agent`, `journalctl -u grafana-agent -n 50`; HTTP 401 means a wrong token, 405 a URL without its push path |
+| No data in Grafana | `systemctl status alloy`, `sudo journalctl -u alloy -n 50`; HTTP 401 means a wrong token, 405 a URL without its push path |
 
 ## Uninstall
 
@@ -239,12 +249,13 @@ by git, so a pull never touches them.
 sudo systemctl disable --now recorder recorder-watchdog recorder-metrics
 sudo rm -f /etc/systemd/system/recorder*.service /etc/sudoers.d/recorder-watchdog
 
-# If Grafana monitoring was installed (the agent config holds the token)
-sudo systemctl disable --now grafana-agent node-exporter
-sudo rm -f /etc/systemd/system/grafana-agent.service \
-    /etc/systemd/system/node-exporter.service \
-    /usr/local/bin/grafana-agent /usr/local/bin/node_exporter
-sudo rm -rf /etc/grafana-agent /var/lib/grafana-agent
+# If Grafana monitoring was installed (the Alloy config holds the token)
+sudo apt-get purge -y alloy
+sudo systemctl disable --now node-exporter
+sudo rm -f /etc/systemd/system/node-exporter.service \
+    /usr/local/bin/node_exporter /etc/apt/sources.list.d/grafana.list \
+    /etc/apt/keyrings/grafana.asc
+sudo rm -rf /etc/alloy /var/lib/alloy
 
 sudo systemctl daemon-reload
 ```
