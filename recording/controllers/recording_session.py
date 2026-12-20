@@ -409,7 +409,8 @@ class RecordingSession:
                 now = time.monotonic()
                 if now - last_health_check >= HEALTH_CHECK_INTERVAL_SECONDS:
                     last_health_check = now
-                    health = self.camera.check_health()
+                    # force: without it, the first result is returned forever
+                    health = self.camera.check_health(force=True)
                     if not health["is_healthy"]:
                         self.logger.error(
                             f"Camera health check failed: {health['error_message']}",

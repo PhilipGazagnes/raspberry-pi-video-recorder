@@ -131,6 +131,17 @@ VIDEO_PRESET = "ultrafast"  # FFmpeg encoding preset
 VIDEO_CRF = 23  # Constant Rate Factor (quality)
 VIDEO_FORMAT = "mp4"
 
+# Sound: the microphone to record, as an ALSA device. Empty = no sound.
+# WHY off by default and set per machine: a microphone picks up private
+#   conversations, so each site turns it on knowingly; some Pis have none.
+# WHY the card name ("CARD=Camera"), not its number ("hw:2,0"): numbers can
+#   change at boot or when a USB device is plugged in.
+# Find it: arecord -L | grep plughw
+AUDIO_INPUT_DEVICE = os.getenv("AUDIO_INPUT_DEVICE", "").strip()
+AUDIO_CHANNELS = 1  # mono, like most camera microphones
+AUDIO_SAMPLE_RATE = 48000  # Hz
+AUDIO_BITRATE = "128k"
+
 # Camera Configuration
 DEFAULT_CAMERA_DEVICE = "/dev/video0"
 CAMERA_WARMUP_TIME = 1.0  # seconds

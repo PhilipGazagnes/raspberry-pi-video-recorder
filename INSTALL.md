@@ -61,12 +61,20 @@ VIDEO_WIDTH=1280
 VIDEO_HEIGHT=720
 VIDEO_FPS=30
 
+# Microphone (optional, default: no sound), find the name with
+#   arecord -L | grep plughw
+# AUDIO_INPUT_DEVICE=plughw:CARD=Camera,DEV=0
+
 # Longest recording session in seconds (optional, default 10800 = 3 h)
 # MAX_SESSION_DURATION=10800
 ```
 
 If the camera does not offer the configured size, the driver silently picks another
 one, so set it per machine. Without these lines the default is 1920x1080 at 30 fps.
+
+Before you turn sound on, tell the people who can be recorded: a microphone picks up
+private conversations. Sound needs the clock to be set by `systemd-timesyncd` (the
+Raspberry Pi OS default); check with `ls /run/systemd/timesync/synchronized`.
 
 ## 4. YouTube authentication (once per Pi)
 
